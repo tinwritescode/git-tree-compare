@@ -43,10 +43,9 @@ import {
     TakePendingRepo,
 } from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
-import {BriefCard, FileBrief, type SinceNote} from './brief';
 import {ReviewDock} from './dock';
 import {
-    briefChip, type BriefRun, briefRunStep, briefState, CLAUDE_TASKS, type ClaudeEvent, type ClaudeModels, type ClaudeTaskKind, modelChoices, modelFor,
+    type BriefRun, briefRunStep, briefState, CLAUDE_TASKS, type ClaudeEvent, type ClaudeModels, type ClaudeTaskKind, modelChoices, modelFor,
     parseClaudeEvent, parseClaudeModels, parsePRDescription, flipClaude, parseRepoList, type PRDescription, rankNote, type RiskMark, riskMarks, TASK_LABEL,
 } from './claude';
 import {FindingCard, type FindingControls, ThreadCheckView} from './claude-review';
@@ -256,7 +255,6 @@ function App() {
     const [claudeOff, setClaudeOff] = useState(() => readStore<unknown>(CLAUDE_OFF_KEY, false) === true);
     const [claudeModels, setClaudeModels] = useState<ClaudeModels>(() => parseClaudeModels(readStore<unknown>(CLAUDE_MODELS_KEY, {})));
     const [briefRun, setBriefRun] = useState<BriefRun>({kind: 'off'});
-    const [briefOpen, setBriefOpen] = useState(true);
     const [briefRerun, setBriefRerun] = useState<{head: string; n: number} | null>(null); // a head whose brief skips the kept one
     const [findingsRun, setFindingsRun] = useState<BriefRun>({kind: 'off'}); // runs like the brief, once it is done
     // Which lines of each file with findings take a comment, read for the scope they belong to.
@@ -342,10 +340,6 @@ function App() {
         return parseRereview({value: rereviewRun.json, threadIds});
     }, [rereviewRun, discussion]);
     const threadChecks = useMemo<Readonly<Record<string, ThreadCheck>>>(() => rereview?.threads ?? {}, [rereview]);
-    const sinceNote: SinceNote | null = rereviewRun.kind === 'running' ? {kind: 'running'}
-        : rereviewRun.kind === 'error' ? {kind: 'error', message: rereviewRun.message}
-        : rereviewRun.kind === 'answered' ? (rereview ? {kind: 'ready', summary: rereview.summary} : {kind: 'error', message: 'Claude answered, but not with a summary.'})
-        : null;
     const sections = useMemo(
         () => groupByState({files: visibleChanges, record, chapters: shownBrief?.chapters ?? []}),
         [visibleChanges, record, shownBrief],
@@ -1286,9 +1280,6 @@ function App() {
                 case 'C':
                     if (pr) toggleComments();
                     return;
-                case 'B':
-                    if (brief.kind !== 'off') setBriefOpen(v => !v);
-                    return;
                 case 'e':
                     explainHunk();
                     return;
@@ -1769,7 +1760,6 @@ function App() {
             {id: 'patch', label: 'Export patch', run: exportPatch},
         ] : []),
         ...(brief.kind !== 'off' ? [
-            {id: 'brief', label: briefOpen ? 'Hide the Claude brief' : 'Show the Claude brief', hint: '⇧B', run: () => setBriefOpen(v => !v)},
             {id: 'rebrief', label: 'Re-run Claude brief', run: rerunBrief},
         ] : []),
         ...(aiOn && reviewing ? [
@@ -1959,17 +1949,6 @@ function App() {
                             </span>
                         )}
                         {claudeInfo?.installed && <ClaudeSwitch on={aiOn} onFlip={toggleClaude}/>}
-                        {briefChip(brief) && (
-                            <button
-                                type="button"
-                                className={`claude-chip ${brief.kind}`}
-                                onClick={() => setBriefOpen(v => !v)}
-                                title={brief.kind === 'error' ? brief.message : 'Show or hide the brief (⇧B)'}
-                                aria-live="polite"
-                            >
-                                {briefChip(brief)}
-                            </button>
-                        )}
                         {findingsRun.kind !== 'off' && (
                             <button
                                 type="button"
@@ -2150,9 +2129,6 @@ function App() {
                                     onClose={() => setCmdOpen(false)}
                                 />
                             )}
-                            {brief.kind !== 'off' && (
-                                <BriefCard state={brief} since={sinceNote} open={briefOpen} onToggle={() => setBriefOpen(v => !v)} onOpenFile={openCommentFile}/>
-                            )}
                             {selected
                                 ? <DiffPanel
                                     file={selected}
@@ -2213,14 +2189,6 @@ function App() {
                                 ask={{onSend: askClaude, busy: conversation.turns.some(t => t.status.kind === 'running'), prefill: askPrefill}}
                                 onBack={claudePanel.back ? () => claudePanel.back && setClaudePanel(claudePanel.back) : undefined}
                                 onClose={closeClaudePanel}
-                            />
-                        )}
-                        {shownBrief && selected && !claudePanel && (
-                            <FileBrief
-                                brief={shownBrief}
-                                path={selected.path}
-                                onJump={line => setJump({path: selected.path, side: 'RIGHT', line, id: Date.now()})}
-                                onShowBrief={() => setBriefOpen(true)}
                             />
                         )}
                     </div>
@@ -3049,7 +3017,6 @@ const SHORTCUT_GROUPS: {title: string; rows: [string, string][]}[] = [
         ['Esc', 'Close the Claude panel (stopping Claude), clear the selection, or the focused line'],
         ['c', 'Comment on the line you clicked, or on the file'],
         ['⌘↵', 'Finish review; in the Finish sheet, submit'],
-        ['⇧B', "Show or hide Claude's brief"],
         ['e', 'Claude explains the hunk around the line you clicked, or the first hunk in view'],
         ['a', 'Ask Claude about this change'],
         ['f ⇧F', "Next or previous Claude finding"],

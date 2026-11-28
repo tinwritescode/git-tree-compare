@@ -125,12 +125,12 @@ Nothing you draft reaches GitHub until you finish the review.
 
 When [Claude Code](https://claude.com/claude-code) (`claude`) is installed, opening a pull request or a branch asks Claude for a brief in the background. Nothing shows when `claude` is not installed.
 
-- The header says what Claude is reading, then **Brief ready**. Press `⇧B` to show or hide the **Claude · brief** card above the diff: a summary, where to slow down, and changed behaviour no test covers.
+- Claude's brief runs in the background and is not shown as a card. It ranks the files in the **Ranked** tab, which says what Claude is reading meanwhile, and marks the hunks worth a look.
 - Files Claude thinks are risky get a dot in the tree; hover it for why. When the brief splits the change into steps, **To review** is grouped by them.
 - Press `e` and Claude explains the hunk around the line you clicked (or the first hunk in view) in a panel on the right, as it writes, with a line for each file it reads. `Esc` stops it and closes the panel.
 - Press `a` to ask Claude about the change. The panel keeps the conversation for this head while the app runs; a push starts a new one. `Enter` sends, `⇧Enter` starts a new line, `Esc` stops Claude and closes the panel.
 - Once the brief is done, Claude looks for findings: possible bugs, risks, missing tests and nits, each under its line in a dashed **Claude · possible bug** card. Only findings on a line GitHub takes a comment on are shown. Press `f` or `⇧F` to go to the next or previous one, `y` to accept it as a draft comment you can edit, `d` to dismiss it, or click **Why?** to ask Claude about it in the Ask panel. Accepted and dismissed findings stay hidden for that head. A branch review gets findings too.
-- When a push changed files after you reviewed them, the brief starts with a short **Since your review** summary, and each open thread gets Claude's read: looks addressed, not addressed, or unclear, with the code that shows it. Claude never resolves a thread; the **Resolve** button stays yours.
+- When a push changed files after you reviewed them, each open thread gets Claude's read: looks addressed, not addressed, or unclear, with the code that shows it. Claude never resolves a thread; the **Resolve** button stays yours.
 - In a draft comment, `⌘⇧P` asks Claude to polish it. The rewrite shows as a word diff against your words; **Accept** takes it, **Keep mine** drops it.
 - In the Finish sheet, **Draft summary with Claude** fills the summary from your draft comments and verdict, for you to edit. It never submits.
 - Claude reads a read-only checkout of the head commit, with only its Read, Grep and Glob tools (none for polish and summaries), and treats the pull request's text and diff as untrusted data. The checkout is removed when the review closes or the app quits. A brief, findings or an explanation is kept on this machine per commit and model, so opening the same head again costs nothing; **Re-run Claude brief** in `⌘K` writes the brief and findings again. A brief may spend up to $1, findings $2, the since-your-review read $0.50, an explanation $0.50, a question in Ask $1, a polish or summary $0.10, and a PR description $0.50.
@@ -160,7 +160,6 @@ Press `?` in the app to see this list.
 | `Esc` | Close the Claude panel (stopping Claude), clear the selection, or the line you clicked |
 | `c` | Comment on the line you clicked, or on the file |
 | `⌘↵` | Finish review; in the Finish sheet, submit |
-| `⇧B` | Show or hide Claude's brief |
 | `e` | Claude explains the hunk around the line you clicked, or the first hunk in view |
 | `a` | Ask Claude about the change |
 | `f` `⇧F` | Next or previous Claude finding |

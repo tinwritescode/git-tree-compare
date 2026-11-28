@@ -128,29 +128,11 @@ export function rankNote(state: BriefState): string {
         case 'off':
             return 'Ranked by file type.';
         case 'running':
-            return 'Claude is ranking. Ranked by file type meanwhile.';
+            return `Claude is reading ${state.reading ?? 'the diff'} to rank. Ranked by file type meanwhile.`;
         case 'ready':
             return state.brief.ranking.length ? 'Ranked by Claude, riskiest first.' : 'Ranked by file type.';
         case 'error':
             return 'Claude could not rank. Ranked by file type.';
-        default: {
-            const _exhaustive: never = state;
-            return _exhaustive;
-        }
-    }
-}
-
-// briefChip is the header's word on the brief, or null when there is none.
-export function briefChip(state: BriefState): string | null {
-    switch (state.kind) {
-        case 'off':
-            return null;
-        case 'running':
-            return `Claude reading ${state.reading ?? 'the diff'}…`;
-        case 'ready':
-            return 'Brief ready';
-        case 'error':
-            return 'Brief failed';
         default: {
             const _exhaustive: never = state;
             return _exhaustive;
@@ -173,14 +155,6 @@ export function riskMarks(brief: Brief): Record<string, RiskMark> {
 }
 
 // Model per kind of task, chosen in ⌘K. The default comes from the backend.
-// fileBrief is what the brief says about one file: its risks, the worst first, and what no test covers.
-export function fileBrief({brief, path}: {brief: Brief; path: string}): Pick<Brief, 'risks' | 'untested'> {
-    return {
-        risks: brief.risks.filter(r => r.path === path).sort((a, b) => RISK_RANK[b.level] - RISK_RANK[a.level]),
-        untested: brief.untested.filter(u => u.path === path),
-    };
-}
-
 export const CLAUDE_TASKS = ['brief', 'findings', 'rereview', 'explain', 'ask', 'polish', 'summary', 'prdesc'] as const;
 export type ClaudeTaskKind = (typeof CLAUDE_TASKS)[number];
 export const TASK_LABEL: Record<ClaudeTaskKind, string> = {

@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {
-    briefChip, rankNote, type BriefRun, briefRunStep, briefState, modelChoices, modelFor, parseBrief, parseClaudeEvent, parseClaudeModels, parsePRDescription, parseRepoList,
-    fileBrief, riskMarks, flipClaude, type BriefState} from './claude';
+    rankNote, type BriefRun, briefRunStep, briefState, modelChoices, modelFor, parseBrief, parseClaudeEvent, parseClaudeModels, parsePRDescription, parseRepoList,
+    riskMarks, flipClaude, type BriefState} from './claude';
 import type {TierPlan} from './triage';
 
 const paths = new Set(['limit.go', 'limit_test.go', 'server.go']);
@@ -72,16 +72,16 @@ describe('parseBrief', () => {
     });
 });
 
-describe('briefRunStep, briefState and briefChip', () => {
+describe('briefRunStep and briefState', () => {
     const running: BriefRun = {kind: 'running', reading: null};
     const show = (run: BriefRun) => briefState({run, paths});
 
     it('names the file Claude reads, and keeps it while it searches', () => {
         const reading = briefRunStep(running, {kind: 'tool', name: 'Read', path: 'pkg/exchange.go'});
-        expect(briefChip(show(reading))).toBe('Claude reading exchange.go…');
+        expect(show(reading)).toEqual({kind: 'running', reading: 'exchange.go'});
         const searching = briefRunStep(reading, {kind: 'tool', name: 'Grep', path: null});
-        expect(briefChip(show(searching))).toBe('Claude reading exchange.go…');
-        expect(briefChip(show(running))).toBe('Claude reading the diff…');
+        expect(show(searching)).toEqual({kind: 'running', reading: 'exchange.go'});
+        expect(show(running)).toEqual({kind: 'running', reading: null});
     });
 
     it('shows a valid answer as ready, checked against the change list on screen', () => {
@@ -91,7 +91,6 @@ describe('briefRunStep, briefState and briefChip', () => {
         });
         // The change list came later and no longer has the file: the risk goes, the brief stays.
         expect(briefState({run: answered, paths: new Set()})).toEqual({kind: 'ready', brief: {summary: 's', risks: [], chapters: [], untested: [], ranking: []}, costUsd: 0.5});
-        expect(briefChip(show(answered))).toBe('Brief ready');
     });
 
     it('fails on an answer that is not a brief, and on an error', () => {
@@ -99,8 +98,6 @@ describe('briefRunStep, briefState and briefChip', () => {
         expect(show(bad).kind).toBe('error');
         const failed = briefRunStep(running, {kind: 'error', message: 'Invalid API key'});
         expect(show(failed)).toEqual({kind: 'error', message: 'Invalid API key'});
-        expect(briefChip(show(failed))).toBe('Brief failed');
-        expect(briefChip({kind: 'off'})).toBeNull();
     });
 
     it('ignores events once the task has ended', () => {
@@ -120,29 +117,6 @@ describe('riskMarks', () => {
             ],
         });
         expect(marks).toEqual({'a.go': {level: 'high', why: 'Small.\nBig.'}, 'b.go': {level: 'med', why: 'Middle.'}});
-    });
-});
-
-describe('fileBrief', () => {
-    const brief = {
-        summary: 's', chapters: [], ranking: [],
-        risks: [
-            {path: 'a.go', line: 9, level: 'low' as const, why: 'Small.'},
-            {path: 'b.go', line: 0, level: 'med' as const, why: 'Middle.'},
-            {path: 'a.go', line: 1, level: 'high' as const, why: 'Big.'},
-        ],
-        untested: [{path: 'a.go', line: 4, what: 'The retry.'}, {path: 'c.go', line: 2, what: 'The parser.'}],
-    };
-
-    it('keeps what the brief says about one file, the worst risk first', () => {
-        expect(fileBrief({brief, path: 'a.go'})).toEqual({
-            risks: [{path: 'a.go', line: 1, level: 'high', why: 'Big.'}, {path: 'a.go', line: 9, level: 'low', why: 'Small.'}],
-            untested: [{path: 'a.go', line: 4, what: 'The retry.'}],
-        });
-    });
-
-    it('is empty for a file the brief does not mention', () => {
-        expect(fileBrief({brief, path: 'z.go'})).toEqual({risks: [], untested: []});
     });
 });
 
@@ -205,7 +179,8 @@ describe('rankNote', () => {
 
     it('says who ranked the files and why the rules stand in', () => {
         expect(rankNote({kind: 'off'})).toBe('Ranked by file type.');
-        expect(rankNote({kind: 'running', reading: null})).toBe('Claude is ranking. Ranked by file type meanwhile.');
+        expect(rankNote({kind: 'running', reading: null})).toBe('Claude is reading the diff to rank. Ranked by file type meanwhile.');
+        expect(rankNote({kind: 'running', reading: 'limit.go'})).toBe('Claude is reading limit.go to rank. Ranked by file type meanwhile.');
         expect(rankNote({kind: 'error', message: 'x'})).toBe('Claude could not rank. Ranked by file type.');
         expect(rankNote(brief([{path: 'limit.go', tier: 'must', why: 'w'}]))).toBe('Ranked by Claude, riskiest first.');
         expect(rankNote(brief([]))).toBe('Ranked by file type.');
