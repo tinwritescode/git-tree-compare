@@ -53,6 +53,54 @@ export function toolActivity({name, path}: {name: string; path: string | null}):
     }
 }
 
+// Teach me answers in five sections (see prompts/explain.md). teachSections splits the text as it
+// streams, so each section fills in as Claude writes it. Text outside the known headings is kept
+// as loose, so an answer in another shape still shows.
+// Who Teach me speaks to (the change's author, or a reviewer of someone else's change) and in which language.
+export type TeachVoice = 'author' | 'reviewer';
+export type TeachLang = 'en' | 'vi';
+export type TeachQA = {q: string; a: string};
+export type TeachAnswer = {what: string; why: string; asked: TeachQA[]; thin: string[]; next: string[]; loose: string};
+type TeachSection = 'what' | 'why' | 'asked' | 'thin' | 'next';
+
+const TEACH_HEADINGS: Record<string, TeachSection> = {
+    '## What changed': 'what', '## Why': 'why', '## If asked': 'asked', '## Thin spots': 'thin', '## Ask next': 'next',
+};
+
+// withLast replaces the last item of a list, or leaves an empty list as it is.
+const withLast = <T>(list: T[], change: (last: T) => T): T[] => (list.length ? [...list.slice(0, -1), change(list[list.length - 1])] : list);
+
+export function teachSections(text: string): TeachAnswer {
+    const prose: Record<'what' | 'why', string[]> = {what: [], why: []};
+    const loose: string[] = [];
+    let asked: TeachQA[] = [];
+    const lists: Record<'thin' | 'next', string[]> = {thin: [], next: []};
+    let at: TeachSection | null = null;
+    for (const raw of text.split('\n')) {
+        const line = raw.trim();
+        if (line in TEACH_HEADINGS) {
+            at = TEACH_HEADINGS[line];
+            continue;
+        }
+        if (at === null) {
+            loose.push(raw);
+        } else if (!line) {
+            continue;
+        } else if (at === 'what' || at === 'why') {
+            prose[at].push(line);
+        } else if (at === 'asked') {
+            if (line.startsWith('Q:')) asked = [...asked, {q: line.slice(2).trim(), a: ''}];
+            else if (line.startsWith('A:')) asked = withLast(asked, qa => ({...qa, a: line.slice(2).trim()}));
+            else asked = withLast(asked, qa => (qa.a ? {...qa, a: `${qa.a} ${line}`} : {...qa, q: `${qa.q} ${line}`}));
+        } else if (line.startsWith('- ')) {
+            lists[at].push(line.slice(2).trim());
+        } else {
+            lists[at] = withLast(lists[at], last => `${last} ${line}`);
+        }
+    }
+    return {what: prose.what.join(' '), why: prose.why.join('\n'), asked, thin: lists.thin, next: lists.next, loose: loose.join('\n').trim()};
+}
+
 // The Ask session: Claude keeps the conversation under an id the app makes. A session is
 // started once its first answer came back; until then a failed start is dropped, as Claude may
 // not have kept it, and the next question starts a new one.

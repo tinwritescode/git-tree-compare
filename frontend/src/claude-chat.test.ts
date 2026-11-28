@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {askKey, askTurn, type Conversation, conversationStep, emptyConversation, startTurn, textBlocks, toolActivity, type Turn, turnStep} from './claude-chat';
+import {askKey, askTurn, type Conversation, conversationStep, emptyConversation, startTurn, teachSections, textBlocks, toolActivity, type Turn, turnStep} from './claude-chat';
 import {type ClaudeEvent} from './claude';
 
 const run = (turn: Turn, events: ClaudeEvent[]) => events.reduce(turnStep, turn);
@@ -150,5 +150,51 @@ describe('toolActivity', () => {
         expect(toolActivity({name: 'Grep', path: null})).toBe('Searching the code…');
         expect(toolActivity({name: 'Glob', path: null})).toBe('Looking for files…');
         expect(toolActivity({name: 'WebFetch', path: null})).toBe('Using WebFetch…');
+    });
+});
+
+describe('teachSections', () => {
+    const answer = [
+        '## What changed',
+        'Cmd + and Cmd - now zoom the page.',
+        '',
+        "## Why",
+        "Tauri's hotkeys also zoom on a pinch.",
+        'So the app handles the keys itself.',
+        '',
+        '## If asked',
+        'Q: Why not keep the hotkeys?',
+        'A: They come with the wheel.',
+        'Q: Why round?',
+        'A: Steps of `0.2` drift.',
+        '',
+        '## Thin spots',
+        '- Only `metaKey` is checked.',
+        '- Not saved.',
+        '',
+        '## Ask next',
+        '- What happens on Windows?',
+    ].join('\n');
+
+    it('splits an answer into its five sections', () => {
+        expect(teachSections(answer)).toEqual({
+            what: 'Cmd + and Cmd - now zoom the page.',
+            why: "Tauri's hotkeys also zoom on a pinch.\nSo the app handles the keys itself.",
+            asked: [{q: 'Why not keep the hotkeys?', a: 'They come with the wheel.'}, {q: 'Why round?', a: 'Steps of `0.2` drift.'}],
+            thin: ['Only `metaKey` is checked.', 'Not saved.'],
+            next: ['What happens on Windows?'],
+            loose: '',
+        });
+    });
+
+    it('shows what has streamed so far, a question before its answer included', () => {
+        expect(teachSections('## What changed\nAdds a')).toMatchObject({what: 'Adds a', why: '', asked: []});
+        expect(teachSections('## If asked\nQ: Why round?\nA: Ste').asked).toEqual([{q: 'Why round?', a: 'Ste'}]);
+        expect(teachSections('## If asked\nQ: Why ro').asked).toEqual([{q: 'Why ro', a: ''}]);
+    });
+
+    it('keeps text outside the sections, so an answer in another shape still shows', () => {
+        expect(teachSections('It adds a cache.\n\nNo tests.')).toMatchObject({what: '', loose: 'It adds a cache.\n\nNo tests.'});
+        expect(teachSections('## Verdict\nShip it.').loose).toBe('## Verdict\nShip it.');
     });
 });

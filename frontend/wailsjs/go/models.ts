@@ -188,6 +188,8 @@ export namespace main {
 	    change: ChangeRef;
 	    path: string;
 	    hunk: string;
+	    voice: string;
+	    lang: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ExplainRequest(source);
@@ -198,6 +200,8 @@ export namespace main {
 	        this.change = this.convertValues(source["change"], ChangeRef);
 	        this.path = source["path"];
 	        this.hunk = source["hunk"];
+	        this.voice = source["voice"];
+	        this.lang = source["lang"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

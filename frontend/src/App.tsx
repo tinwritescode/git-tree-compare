@@ -53,8 +53,8 @@ import {FindingCard, type FindingControls, ThreadCheckView} from './claude-revie
 import {acceptFinding, type Commentable, type Finding, nextFinding, parseFindings, parseSettled, shownFindings, whyQuestion} from './findings';
 import {parseRereview, sinceRanges, type ThreadCheck, threadTexts} from './rereview';
 import {type PushCheck} from './selfreview';
-import {askKey, askTurn, type Conversation, conversationStep, emptyConversation, startTurn, type Turn, turnStep} from './claude-chat';
-import {ClaudePanel, ClaudeSwitch} from './claude-panel';
+import {askKey, askTurn, type Conversation, conversationStep, emptyConversation, startTurn, type TeachLang, type TeachVoice, type Turn, turnStep} from './claude-chat';
+import {ClaudePanel, ClaudeSwitch, TeachPanel} from './claude-panel';
 import {diffRows, type DiffRow, hotHunks, hunkFor, hunkOfRow, parseDiff, type Line, type SplitRow} from './diff';
 import {highlight} from './highlight';
 import {emptyQuery, SearchDialog, type SearchHit, type SearchQuery} from './search-dialog';
@@ -139,8 +139,14 @@ type LineFocus = {path: string; side: Side; line: number};
 type OpenRequest = {repo?: string; error?: string; review?: main.LocalReview; link?: main.OpenLink};
 
 // The Claude panel on the right: an explanation of one hunk, or the review's Ask conversation.
-// at is the hunk Teach me explains, so the diff can mark it.
-type ClaudePanelState = {kind: 'explain'; at: {path: string; hunk: number}; turn: Turn} | {kind: 'ask'};
+// at is the hunk Teach me explains, so the diff can mark it. history holds the finished explanations
+// before it, for Back. back on Ask is the explanation a follow-up came from.
+type TeachAt = {path: string; hunk: number; header: string};
+type ExplainState = {kind: 'explain'; at: TeachAt; turn: Turn; history: {at: TeachAt; turn: Turn}[]};
+type ClaudePanelState = ExplainState | {kind: 'ask'; back: ExplainState | null};
+
+const TEACH_LANG_KEY = 'git-tree-compare:teachLang'; // the language Teach me answers in
+const readTeachLang = (): TeachLang => (readStore<unknown>(TEACH_LANG_KEY, 'en') === 'vi' ? 'vi' : 'en');
 
 // runClaude listens to a task's events, then starts it, and stops listening once it ends.
 // A task that fails to start ends with an error event.
@@ -254,6 +260,7 @@ function App() {
     const [prDraft, setPrDraft] = useState<PRDescription & {drafted: boolean}>({title: '', body: '', drafted: false}); // a branch's pull request, before it is created
     const [pushCheck, setPushCheck] = useState<PushCheck>({kind: 'checking'});
     const [claudePanel, setClaudePanel] = useState<ClaudePanelState | null>(null);
+    const [teachLang, setTeachLang] = useState(readTeachLang);
     // Ask conversations by askKey, kept while the app runs, so a review opened again carries on.
     const [conversations, setConversations] = useState<Record<string, Conversation>>({});
     const [picking, setPicking] = useState(false);
@@ -278,6 +285,7 @@ function App() {
 
     const openNumber = subject?.kind === 'pr' ? subject.number : null;
     const pr = useMemo(() => prs.find(p => p.number === openNumber) ?? null, [prs, openNumber]);
+    const teachVoice: TeachVoice = subject?.kind === 'local' || pr?.isMine ? 'author' : 'reviewer';
     const local = subject?.kind === 'local' ? subject.review : null;
     const reviewing = pr !== null || local !== null;
     // The two commits being compared: a local review carries them, a pull request is fetched first.
@@ -597,7 +605,7 @@ function App() {
         why: key => latest.current.askWhy(key),
     }), []);
     // Teach me on the hunk headers: the brief's risky lines mark hunks worth a look, and the explained hunk is marked.
-    const teachHunk = useCallback((hunk: number) => latest.current.explainHunk(hunk), []);
+    const teachHunk = useCallback((hunk: number) => latest.current.explainHunk({index: hunk}), []);
     const hotLines = useMemo(
         () => (shownBrief && selected ? shownBrief.risks.filter(r => r.path === selected.path && r.line > 0).map(r => r.line) : []),
         [shownBrief, selected],
@@ -1088,6 +1096,7 @@ function App() {
 
     useEffect(() => writeStore('git-tree-compare:sort', sort), [sort]);
     useEffect(() => writeStore('git-tree-compare:split', split), [split]);
+    useEffect(() => writeStore(TEACH_LANG_KEY, teachLang), [teachLang]);
     useEffect(() => writeStore('git-tree-compare:fullFile', fullFile), [fullFile]);
     useEffect(() => writeStore('git-tree-compare:ignoreWS', ignoreWS), [ignoreWS]);
     useEffect(() => writeStore(TREE_VIEW_KEY, treeViews), [treeViews]);
@@ -1620,7 +1629,8 @@ function App() {
     }
 
     // e: Teach me on the hunk around the focused line, or the first hunk in view; a hunk's own Teach me button names it.
-    function explainHunk(index?: number) {
+    // Teach me speaks to the author of their own change, and to a reviewer of anyone else's. lang asks again in another language.
+    function explainHunk({index, lang = teachLang}: {index?: number; lang?: TeachLang} = {}) {
         if (!aiOn || !commits || !selected || diffPath !== selected.path) return;
         const focus = index === undefined && focusLine?.path === selected.path ? focusLine : null;
         const hunk = hunkFor({text: diff, focus, index: index ?? diffView.current?.hunkInView() ?? 0});
@@ -1631,19 +1641,50 @@ function App() {
         stopClaude();
         const taskId = `explain-${newDraftId()}`;
         const path = selected.path;
-        setClaudePanel({kind: 'explain', at: {path, hunk: hunk.index}, turn: startTurn({taskId, ask: `${path} ${hunk.header}`})});
+        const at = {path, hunk: hunk.index, header: hunk.header};
+        const before = claudePanel?.kind === 'explain' ? claudePanel : claudePanel?.kind === 'ask' ? claudePanel.back : null;
+        // Back skips the same hunk asked again, and an answer that never finished.
+        const keep = before && before.turn.status.kind === 'done' && (before.at.path !== path || before.at.hunk !== hunk.index);
+        const history = before ? (keep ? [...before.history, {at: before.at, turn: before.turn}] : before.history) : [];
+        setClaudePanel({kind: 'explain', at, history, turn: startTurn({taskId, ask: `${path} ${hunk.header}`})});
         runClaude({
             taskId,
-            start: () => StartExplain(taskId, main.ExplainRequest.createFrom({change: changeRef({kind: 'explain', commits, fresh: false}), path, hunk: hunk.text})),
+            start: () => StartExplain(taskId, main.ExplainRequest.createFrom({
+                change: changeRef({kind: 'explain', commits, fresh: false}), path, hunk: hunk.text, voice: teachVoice, lang,
+            })),
             onEvent: event => setClaudePanel(p => (p?.kind === 'explain' && p.turn.taskId === taskId ? {...p, turn: turnStep(p.turn, event)} : p)),
         });
+    }
+
+    // Back in Teach me: the explanation before, as it was, with its file open.
+    function teachBack() {
+        if (claudePanel?.kind !== 'explain') return;
+        const last = claudePanel.history.at(-1);
+        if (!last) return;
+        stopClaude();
+        setClaudePanel({kind: 'explain', ...last, history: claudePanel.history.slice(0, -1)});
+        const file = changes.find(c => c.path === last.at.path);
+        if (file && file.path !== selected?.path) setSelected(file);
+    }
+
+    function changeTeachLang(lang: TeachLang) {
+        setTeachLang(lang);
+        if (claudePanel?.kind === 'explain' && claudePanel.at.path === selected?.path) explainHunk({index: claudePanel.at.hunk, lang});
+    }
+
+    // A follow-up from Teach me goes to the review's Ask conversation, naming the hunk, with a way back.
+    function askAboutHunk(question: string) {
+        if (claudePanel?.kind !== 'explain') return;
+        stopClaude();
+        setClaudePanel({kind: 'ask', back: claudePanel});
+        askClaude(`About \`${claudePanel.at.path}\` ${claudePanel.at.header}: ${question}`);
     }
 
     // a: opens the Ask panel for this review.
     function openAsk() {
         if (!aiOn || !commits) return;
         if (claudePanel?.kind !== 'ask') stopClaude();
-        setClaudePanel({kind: 'ask'});
+        setClaudePanel({kind: 'ask', back: null});
     }
 
     function askClaude(question: string) {
@@ -2143,13 +2184,23 @@ function App() {
                                 : <Empty title="No file selected" hint="Choose a file in the tree to see its diff."/>}
                         </main>
                         {claudePanel?.kind === 'explain' && (
-                            <ClaudePanel title="Teach me" turns={[claudePanel.turn]} ask={null} onClose={closeClaudePanel}/>
+                            <TeachPanel
+                                place={`${claudePanel.at.path.split('/').at(-1)} ${claudePanel.at.header}`}
+                                turn={claudePanel.turn}
+                                voice={teachVoice}
+                                lang={teachLang}
+                                onLang={changeTeachLang}
+                                onBack={claudePanel.history.length > 0 ? teachBack : null}
+                                onAsk={askAboutHunk}
+                                onClose={closeClaudePanel}
+                            />
                         )}
                         {claudePanel?.kind === 'ask' && (
                             <ClaudePanel
                                 title="ask"
                                 turns={conversation.turns}
                                 ask={{onSend: askClaude, busy: conversation.turns.some(t => t.status.kind === 'running'), prefill: askPrefill}}
+                                onBack={claudePanel.back ? () => claudePanel.back && setClaudePanel(claudePanel.back) : undefined}
                                 onClose={closeClaudePanel}
                             />
                         )}

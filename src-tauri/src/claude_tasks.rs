@@ -37,7 +37,7 @@ const PR_DESCRIPTION_BUDGET_USD: f64 = 0.5;
 
 /// Each *_INPUT_VERSION changes when what goes on stdin changes, to miss answers made from the old input.
 const CHANGE_INPUT_VERSION: &str = "1";
-const EXPLAIN_INPUT_VERSION: &str = "1";
+const EXPLAIN_INPUT_VERSION: &str = "2";
 const REREVIEW_INPUT_VERSION: &str = "1";
 /// MAX_BRIEF_DIFF caps the diff sent on stdin. Claude reads the rest from the checkout.
 const MAX_BRIEF_DIFF: usize = 400_000;
@@ -218,7 +218,26 @@ fn cap_text(s: &str, max: usize) -> String {
     )
 }
 
-/// ExplainRequest asks Claude to explain one hunk of a file in the change.
+/// Voice is who Teach me speaks to: the change's author, who must defend it, or a reviewer of
+/// someone else's change, who must question it.
+#[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Voice {
+    #[default]
+    Reviewer,
+    Author,
+}
+
+/// Lang is the language Teach me writes in.
+#[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    #[default]
+    En,
+    Vi,
+}
+
+/// ExplainRequest asks Claude to explain one hunk of a file in the change (Teach me).
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
 pub struct ExplainRequest {
@@ -226,6 +245,21 @@ pub struct ExplainRequest {
     pub path: String,
     /// as the diff shows it, from its @@ header on
     pub hunk: String,
+    pub voice: Voice,
+    pub lang: Lang,
+}
+
+/// explain_prompt is the Teach me prompt with who it speaks to and in which language.
+fn explain_prompt(voice: Voice, lang: Lang) -> String {
+    let voice = match voice {
+        Voice::Reviewer => "The reader is reviewing a change someone else wrote. Under If asked, write the questions to put to the author, and in each A: line the answer the author would likely give. Under Thin spots, say where the reader should push.",
+        Voice::Author => "This is a change the reader wrote, and the reader will have to answer the reviewer. Under If asked, write each A: line as an answer the reader can give.",
+    };
+    let lang = match lang {
+        Lang::En => "Write in English.",
+        Lang::Vi => "Write in Vietnamese, but keep the section headings, the Q: and A: markers, and all code, names and paths in English.",
+    };
+    format!("{EXPLAIN_PROMPT}\n{voice}\n\n{lang}\n")
 }
 
 /// explain_task streams an explanation of one hunk. It is kept per commits, file, hunk and model.
@@ -245,7 +279,7 @@ pub fn explain_task(id: &str, req: ExplainRequest) -> Result<ClaudeTask> {
     Ok(ClaudeTask {
         id: id.into(),
         kind: "explain".into(),
-        prompt: EXPLAIN_PROMPT.into(),
+        prompt: explain_prompt(req.voice, req.lang),
         schema: String::new(),
         input: Box::new(move || Ok(input.clone())),
         model: c.model.clone(),
@@ -258,7 +292,7 @@ pub fn explain_task(id: &str, req: ExplainRequest) -> Result<ClaudeTask> {
         cache: Some(CacheKey {
             version: prompt_version(&[EXPLAIN_PROMPT, EXPLAIN_INPUT_VERSION]),
             kind: "explain".into(),
-            subject: format!("{}\0{}", req.path, req.hunk),
+            subject: format!("{}\0{}\0{:?}\0{:?}", req.path, req.hunk, req.voice, req.lang),
             model: c.model,
             repo: c.repo,
             base: c.base,
@@ -695,6 +729,8 @@ mod tests {
             change: test_change(),
             path: "limit.go".into(),
             hunk: TEST_HUNK.into(),
+            voice: Voice::Reviewer,
+            lang: Lang::En,
         }
     }
 
@@ -719,11 +755,13 @@ mod tests {
         ] {
             assert!(got.contains(want), "input lacks {want:?}:\n{got}");
         }
-        // Another hunk, file or model is another answer.
-        let changes: [fn(&mut ExplainRequest); 3] = [
+        // Another hunk, file, model, voice or language is another answer.
+        let changes: [fn(&mut ExplainRequest); 5] = [
             |r| r.hunk = "@@ -9 +9 @@\n-a\n+b".into(),
             |r| r.path = "other.go".into(),
             |r| r.change.model = "opus".into(),
+            |r| r.voice = Voice::Author,
+            |r| r.lang = Lang::Vi,
         ];
         for change in changes {
             let mut req = explain_request();
@@ -733,6 +771,30 @@ mod tests {
                 Some(key.clone())
             );
         }
+    }
+
+    #[test]
+    fn explain_task_speaks_to_the_author_or_the_reviewer_in_their_language() {
+        let reviewer = explain_task("explain-1", explain_request()).unwrap().prompt;
+        assert!(reviewer.contains("someone else wrote") && reviewer.contains("in English"), "{reviewer}");
+        let mut req = explain_request();
+        req.voice = Voice::Author;
+        req.lang = Lang::Vi;
+        let author = explain_task("explain-1", req).unwrap().prompt;
+        assert!(author.contains("the reader wrote") && author.contains("in Vietnamese"), "{author}");
+        for section in ["## What changed", "## Why", "## If asked", "## Thin spots", "## Ask next"] {
+            assert!(author.contains(section), "prompt lacks {section:?}");
+        }
+    }
+
+    #[test]
+    fn explain_request_reads_voice_and_language_and_refuses_others() {
+        let req: ExplainRequest = serde_json::from_str(r#"{"path": "a.go", "hunk": "@@", "voice": "author", "lang": "vi"}"#).unwrap();
+        assert!(req.voice == Voice::Author && req.lang == Lang::Vi);
+        let req: ExplainRequest = serde_json::from_str(r#"{"path": "a.go", "hunk": "@@"}"#).unwrap();
+        assert!(req.voice == Voice::Reviewer && req.lang == Lang::En);
+        assert!(serde_json::from_str::<ExplainRequest>(r#"{"voice": "boss"}"#).is_err());
+        assert!(serde_json::from_str::<ExplainRequest>(r#"{"lang": "fr"}"#).is_err());
     }
 
     #[test]
