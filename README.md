@@ -76,6 +76,7 @@ git-tree-compare . --branch feat/x --base staging
 
 - A commit shows what it changed against its first parent.
 - A branch shows what it adds since it left the base, as a pull request would. The base defaults to `main` or `master`, read from `origin` when it has that branch.
+- `--branch` on a branch with an open pull request opens that pull request instead, so your marks reach GitHub. A `--base` other than the pull request's base keeps the branch review.
 - Marks stay on this machine. Comments and GitHub sync apply to pull requests only.
 
 ### Review files
