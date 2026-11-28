@@ -5,14 +5,15 @@ Marking a file reviewed here marks it viewed on GitHub.
 
 Created by **Tin Nguyen**.
 
-![git-tree-compare showing changed files and the diff for one file](docs/review.png)
+![git-tree-compare with the Ranked file list, a diff, and Teach me explaining one hunk](docs/teach-me.png)
 
 ## Features
 
 - Every open pull request in a repository, with the ones waiting for your review first
 - Open a pull request without checking it out: your branch and uncommitted work stay as they are
 - Review a single commit, or a branch against its base, without a pull request
-- Changed files as a folder tree, or grouped by review state in reading order, with status, line counts, and filtering
+- Changed files as a folder tree, grouped by review state in reading order, or **Ranked** by Claude into Must read, Skim and Skip, with status, line counts, and filtering
+- **Teach me** on any hunk: what changed and why, the questions a reviewer will ask with an answer, and where the hunk is thin, in English or Vietnamese
 - Lock files, generated files, pure renames and whitespace-only changes folded out of the way
 - Split or unified diff, optional whitespace ignore, and hunk navigation
 - Press `x` to mark a file reviewed, here and on GitHub, then move to the next unreviewed file
@@ -96,6 +97,17 @@ Press `g`, or the tabs above the file filter, to switch between the folder tree,
 - **Folded** (closed at first) holds lock files, files marked `linguist-generated` in `.gitattributes`, renames with no changed lines, and whitespace-only changes, each with its reason. They still count toward your progress and can be marked.
 - `↑` `↓` and `x` follow the order on screen.
 
+### Ranked
+
+![The Ranked tab: Must read and Skim tiers, each file with a one-line why](docs/ranked.png)
+
+**Ranked** puts the riskiest files first, in three tiers: **Must read**, **Skim** and **Skip**. Each file carries one line on why it is there.
+
+- Until Claude's brief is done, files are ranked by type: code, types and schema are Must read; tests, docs and config are Skim; lock files, generated files, pure renames and whitespace-only changes are Skip. The note above the list says which ranking you see, and what Claude is reading meanwhile.
+- When Claude's ranking arrives, rows slide into their new tiers. Claude ranks by risk first and by how much else depends on a file second, never by size.
+- Each tier shows how many of its files you reviewed. Reviewed files sink to the bottom of their tier and dim. **Skip** is closed at first.
+- Drag the edge between the file list and the diff to widen the list, or focus it and use `←` `→`. Double-click it to reset.
+
 ### Right-click a file
 
 - **Open in editor** opens the file. For a pull request it opens a read-only copy of the file at the pull request's head, so it matches the diff whatever branch is checked out. For a commit or branch it opens your local copy.
@@ -121,19 +133,22 @@ Nothing you draft reaches GitHub until you finish the review.
 - Press `⌘↵` (or **Finish review**) to choose Comment, Approve or Request changes, write a summary, and post it with every draft in one review. Requesting changes needs a summary or a draft. On your own pull request GitHub only lets you comment. If GitHub refuses the review, nothing is posted, your drafts stay, and the sheet shows what GitHub said.
 - For a commit or branch, Finish offers **Copy summary** (Markdown with your notes and drafts) and **Export patch**.
 
-### Claude: brief, findings, Explain and Ask
+### Claude: brief, findings, Teach me and Ask
 
 When [Claude Code](https://claude.com/claude-code) (`claude`) is installed, opening a pull request or a branch asks Claude for a brief in the background. Nothing shows when `claude` is not installed.
 
 - Claude's brief runs in the background and is not shown as a card. It ranks the files in the **Ranked** tab, which says what Claude is reading meanwhile, and marks the hunks worth a look.
 - Files Claude thinks are risky get a dot in the tree; hover it for why. When the brief splits the change into steps, **To review** is grouped by them.
-- Press `e` and Claude explains the hunk around the line you clicked (or the first hunk in view) in a panel on the right, as it writes, with a line for each file it reads. `Esc` stops it and closes the panel.
+- **Teach me** explains one hunk in the panel on the right, as Claude writes: **What changed**, **Why**, the questions a reviewer is likely to ask with an answer, and where the hunk is thin. Press `e` for the hunk around the line you clicked (or the first hunk in view), or click **Teach me** on a hunk header. It shows on hover, and always on the hunks Claude marks **Worth a look**. `Esc` stops it and closes the panel.
+- On your own pull request or a local branch, Teach me speaks to you as the author ("If a reviewer asks… You can say"). On someone else's, it speaks to you as the reviewer ("The author's case", "Where to push").
+- **EN** / **VI** in the panel asks again in English or Vietnamese, and the app remembers the choice. `‹` goes back to the hunk explained before.
+- The suggested follow-ups, or a question typed under them, go to the Ask conversation, naming the file and hunk. Ask then has a `‹ Teach me` button back.
 - Press `a` to ask Claude about the change. The panel keeps the conversation for this head while the app runs; a push starts a new one. `Enter` sends, `⇧Enter` starts a new line, `Esc` stops Claude and closes the panel.
 - Once the brief is done, Claude looks for findings: possible bugs, risks, missing tests and nits, each under its line in a dashed **Claude · possible bug** card. Only findings on a line GitHub takes a comment on are shown. Press `f` or `⇧F` to go to the next or previous one, `y` to accept it as a draft comment you can edit, `d` to dismiss it, or click **Why?** to ask Claude about it in the Ask panel. Accepted and dismissed findings stay hidden for that head. A branch review gets findings too.
 - When a push changed files after you reviewed them, each open thread gets Claude's read: looks addressed, not addressed, or unclear, with the code that shows it. Claude never resolves a thread; the **Resolve** button stays yours.
 - In a draft comment, `⌘⇧P` asks Claude to polish it. The rewrite shows as a word diff against your words; **Accept** takes it, **Keep mine** drops it.
 - In the Finish sheet, **Draft summary with Claude** fills the summary from your draft comments and verdict, for you to edit. It never submits.
-- Claude reads a read-only checkout of the head commit, with only its Read, Grep and Glob tools (none for polish and summaries), and treats the pull request's text and diff as untrusted data. The checkout is removed when the review closes or the app quits. A brief, findings or an explanation is kept on this machine per commit and model, so opening the same head again costs nothing; **Re-run Claude brief** in `⌘K` writes the brief and findings again. A brief may spend up to $1, findings $2, the since-your-review read $0.50, an explanation $0.50, a question in Ask $1, a polish or summary $0.10, and a PR description $0.50.
+- Claude reads a read-only checkout of the head commit, with only its Read, Grep and Glob tools (none for polish and summaries), and treats the pull request's text and diff as untrusted data. The checkout is removed when the review closes or the app quits. A brief, findings or a Teach me answer is kept on this machine per commit and model, so opening the same head again costs nothing; **Re-run Claude brief** in `⌘K` writes the brief and findings again. A brief may spend up to $1, findings $2, the since-your-review read $0.50, a Teach me answer $0.50, a question in Ask $1, a polish or summary $0.10, and a PR description $0.50.
 - In `⌘K`: **Claude model…** picks the model for each kind of Claude task (Opus 5.5 by default).
 - Claude is always on when the `claude` CLI is installed; there is no switch to turn it off.
 
@@ -160,7 +175,7 @@ Press `?` in the app to see this list.
 | `Esc` | Close the Claude panel (stopping Claude), clear the selection, or the line you clicked |
 | `c` | Comment on the line you clicked, or on the file |
 | `⌘↵` | Finish review; in the Finish sheet, submit |
-| `e` | Claude explains the hunk around the line you clicked, or the first hunk in view |
+| `e` | Teach me on the hunk around the line you clicked, or the first hunk in view |
 | `a` | Ask Claude about the change |
 | `f` `⇧F` | Next or previous Claude finding |
 | `y` | Accept the focused finding as a draft comment you can edit |
@@ -173,7 +188,7 @@ Press `?` in the app to see this list.
 | `n` | Note for the file |
 | `⇧C` | Comments |
 | `o` | Open the file in your editor (read-only at the head for a pull request) |
-| `g` | Group files by state, or show them by folder |
+| `g` | Switch the file list between Folders, By state and Ranked |
 | `t` | Run a command, and see the pull request's checks |
 | `r` | Refresh |
 | `` Ctrl+` `` | Show or hide the terminal |
