@@ -145,6 +145,14 @@ type TeachAt = {path: string; hunk: number; header: string};
 type ExplainState = {kind: 'explain'; at: TeachAt; turn: Turn; history: {at: TeachAt; turn: Turn}[]};
 type ClaudePanelState = ExplainState | {kind: 'ask'; back: ExplainState | null};
 
+const TREE_WIDTH_KEY = 'git-tree-compare:treeWidth'; // the file list's width, dragged by its edge
+const TREE_WIDTH = {min: 200, initial: 260, max: 640};
+const clampTreeWidth = (width: number) => Math.round(Math.min(TREE_WIDTH.max, Math.max(TREE_WIDTH.min, width)));
+const readTreeWidth = () => {
+    const width = readStore<unknown>(TREE_WIDTH_KEY, TREE_WIDTH.initial);
+    return typeof width === 'number' && Number.isFinite(width) ? clampTreeWidth(width) : TREE_WIDTH.initial;
+};
+
 const TEACH_LANG_KEY = 'git-tree-compare:teachLang'; // the language Teach me answers in
 const readTeachLang = (): TeachLang => (readStore<unknown>(TEACH_LANG_KEY, 'en') === 'vi' ? 'vi' : 'en');
 
@@ -261,6 +269,7 @@ function App() {
     const [pushCheck, setPushCheck] = useState<PushCheck>({kind: 'checking'});
     const [claudePanel, setClaudePanel] = useState<ClaudePanelState | null>(null);
     const [teachLang, setTeachLang] = useState(readTeachLang);
+    const [treeWidth, setTreeWidth] = useState(readTreeWidth);
     // Ask conversations by askKey, kept while the app runs, so a review opened again carries on.
     const [conversations, setConversations] = useState<Record<string, Conversation>>({});
     const [picking, setPicking] = useState(false);
@@ -1097,6 +1106,7 @@ function App() {
     useEffect(() => writeStore('git-tree-compare:sort', sort), [sort]);
     useEffect(() => writeStore('git-tree-compare:split', split), [split]);
     useEffect(() => writeStore(TEACH_LANG_KEY, teachLang), [teachLang]);
+    useEffect(() => writeStore(TREE_WIDTH_KEY, treeWidth), [treeWidth]);
     useEffect(() => writeStore('git-tree-compare:fullFile', fullFile), [fullFile]);
     useEffect(() => writeStore('git-tree-compare:ignoreWS', ignoreWS), [ignoreWS]);
     useEffect(() => writeStore(TREE_VIEW_KEY, treeViews), [treeViews]);
@@ -2002,7 +2012,7 @@ function App() {
                     />
 
                     <div className={split ? 'panes split' : 'panes'}>
-                        <aside className="tree">
+                        <aside className="tree" style={{width: treeWidth}}>
                             {changes.length > 0 && (
                                 <div className="tree-tabs" role="tablist" aria-label="Arrange files">
                                     {TREE_VIEWS.map(view => (
@@ -2111,6 +2121,7 @@ function App() {
                                 />
                             )}
                         </aside>
+                        <TreeResizer width={treeWidth} onWidth={setTreeWidth}/>
                         <main className="diff">
                             {changes.length > 0 && reviewedCount === changes.length && (
                                 <div className="passed" role="status">
@@ -3112,3 +3123,45 @@ function flattenFiles(nodes: TreeNode[], collapsed: Set<string>): FileChange[] {
 }
 
 export default App;
+
+// TreeResizer is the file list's right edge: drag it, or use the arrow keys on it, to widen the list.
+// A double-click puts the width back.
+function TreeResizer({width, onWidth}: {width: number; onWidth: (width: number) => void}) {
+    const drag = useRef<{x: number; width: number} | null>(null);
+    return (
+        <div
+            className="tree-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize the file list"
+            aria-valuemin={TREE_WIDTH.min}
+            aria-valuemax={TREE_WIDTH.max}
+            aria-valuenow={width}
+            tabIndex={0}
+            title="Drag to resize the file list. Double-click to reset."
+            onPointerDown={e => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                drag.current = {x: e.clientX, width};
+            }}
+            onPointerMove={e => {
+                if (drag.current) onWidth(clampTreeWidth(drag.current.width + e.clientX - drag.current.x));
+            }}
+            onPointerUp={() => {
+                drag.current = null;
+            }}
+            onPointerCancel={() => {
+                drag.current = null;
+            }}
+            onDoubleClick={() => onWidth(TREE_WIDTH.initial)}
+            onKeyDown={e => {
+                const step = e.shiftKey ? 40 : 10;
+                if (e.key === 'ArrowLeft') onWidth(clampTreeWidth(width - step));
+                else if (e.key === 'ArrowRight') onWidth(clampTreeWidth(width + step));
+                else return;
+                e.preventDefault();
+                e.stopPropagation();
+            }}
+        />
+    );
+}
