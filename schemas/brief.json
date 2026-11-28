@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["summary", "risks", "chapters", "untested"],
+  "required": ["summary", "risks", "chapters", "untested", "ranking"],
   "properties": {
     "summary": {"type": "string", "description": "What the change does and why, in two to four plain sentences."},
     "risks": {
@@ -40,6 +40,20 @@
           "path": {"type": "string"},
           "line": {"type": "integer"},
           "what": {"type": "string", "description": "The changed behaviour no test in the diff covers."}
+        }
+      }
+    },
+    "ranking": {
+      "type": "array",
+      "description": "Every changed file, the one most in need of a careful read first.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "tier", "why"],
+        "properties": {
+          "path": {"type": "string"},
+          "tier": {"type": "string", "enum": ["must", "skim", "skip"]},
+          "why": {"type": "string", "description": "One short sentence: why the file sits in its tier."}
         }
       }
     }

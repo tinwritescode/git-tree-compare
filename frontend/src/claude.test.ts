@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {
-    briefChip, type BriefRun, briefRunStep, briefState, modelChoices, modelFor, parseBrief, parseClaudeEvent, parseClaudeModels, parsePRDescription, parseRepoList,
-    fileBrief, riskMarks, flipClaude} from './claude';
+    briefChip, rankNote, type BriefRun, briefRunStep, briefState, modelChoices, modelFor, parseBrief, parseClaudeEvent, parseClaudeModels, parsePRDescription, parseRepoList,
+    fileBrief, riskMarks, flipClaude, type BriefState} from './claude';
+import type {TierPlan} from './triage';
 
 const paths = new Set(['limit.go', 'limit_test.go', 'server.go']);
 
@@ -36,6 +37,12 @@ describe('parseBrief', () => {
             {title: 'Only ghosts', paths: ['ghost.go']},
         ],
         untested: [{path: 'server.go', line: 40, what: 'The 429 reply.'}, {path: 'ghost.go', line: 1, what: 'x'}],
+        ranking: [
+            {path: 'limit.go', tier: 'must', why: 'Holds the new lock.'},
+            {path: 'ghost.go', tier: 'must', why: 'Made up.'},
+            {path: 'server.go', tier: 'later', why: 'Unknown tier.'},
+            {path: 'limit_test.go', tier: 'skim', why: 3},
+        ],
     };
 
     it('keeps entries about changed files and drops the rest', () => {
@@ -44,6 +51,7 @@ describe('parseBrief', () => {
             risks: [{path: 'limit.go', line: 12, level: 'high', why: 'The lock is taken twice.'}],
             chapters: [{title: 'Limit', paths: ['limit.go', 'limit_test.go']}],
             untested: [{path: 'server.go', line: 40, what: 'The 429 reply.'}],
+            ranking: [{path: 'limit.go', tier: 'must', why: 'Holds the new lock.'}],
         });
     });
 
@@ -60,7 +68,7 @@ describe('parseBrief', () => {
     });
 
     it('treats missing lists as empty', () => {
-        expect(parseBrief({value: {summary: 's'}, paths})).toEqual({summary: 's', risks: [], chapters: [], untested: []});
+        expect(parseBrief({value: {summary: 's'}, paths})).toEqual({summary: 's', risks: [], chapters: [], untested: [], ranking: []});
     });
 });
 
@@ -79,10 +87,10 @@ describe('briefRunStep, briefState and briefChip', () => {
     it('shows a valid answer as ready, checked against the change list on screen', () => {
         const answered = briefRunStep(running, {kind: 'result', json: {summary: 's', risks: [{path: 'limit.go', line: 1, level: 'low', why: 'w'}]}, text: '', costUsd: 0.5});
         expect(briefState({run: answered, paths})).toEqual({
-            kind: 'ready', brief: {summary: 's', risks: [{path: 'limit.go', line: 1, level: 'low', why: 'w'}], chapters: [], untested: []}, costUsd: 0.5,
+            kind: 'ready', brief: {summary: 's', risks: [{path: 'limit.go', line: 1, level: 'low', why: 'w'}], chapters: [], untested: [], ranking: []}, costUsd: 0.5,
         });
         // The change list came later and no longer has the file: the risk goes, the brief stays.
-        expect(briefState({run: answered, paths: new Set()})).toEqual({kind: 'ready', brief: {summary: 's', risks: [], chapters: [], untested: []}, costUsd: 0.5});
+        expect(briefState({run: answered, paths: new Set()})).toEqual({kind: 'ready', brief: {summary: 's', risks: [], chapters: [], untested: [], ranking: []}, costUsd: 0.5});
         expect(briefChip(show(answered))).toBe('Brief ready');
     });
 
@@ -104,7 +112,7 @@ describe('briefRunStep, briefState and briefChip', () => {
 describe('riskMarks', () => {
     it('marks each file with its worst risk and every reason', () => {
         const marks = riskMarks({
-            summary: 's', chapters: [], untested: [],
+            summary: 's', chapters: [], untested: [], ranking: [],
             risks: [
                 {path: 'a.go', line: 1, level: 'low', why: 'Small.'},
                 {path: 'a.go', line: 9, level: 'high', why: 'Big.'},
@@ -117,7 +125,7 @@ describe('riskMarks', () => {
 
 describe('fileBrief', () => {
     const brief = {
-        summary: 's', chapters: [],
+        summary: 's', chapters: [], ranking: [],
         risks: [
             {path: 'a.go', line: 9, level: 'low' as const, why: 'Small.'},
             {path: 'b.go', line: 0, level: 'med' as const, why: 'Middle.'},
@@ -189,5 +197,17 @@ describe('flipClaude', () => {
     it('turns Claude on here when only this repository had it off', () => {
         expect(flipClaude({off: false, excluded: ['/here', '/other'], repo: '/here'})).toEqual({off: false, excluded: ['/other']});
         expect(flipClaude({off: true, excluded: ['/here'], repo: '/here'})).toEqual({off: false, excluded: []});
+    });
+});
+
+describe('rankNote', () => {
+    const brief = (ranking: TierPlan[]): BriefState => ({kind: 'ready', brief: {summary: 's', risks: [], chapters: [], untested: [], ranking}, costUsd: null});
+
+    it('says who ranked the files and why the rules stand in', () => {
+        expect(rankNote({kind: 'off'})).toBe('Ranked by file type.');
+        expect(rankNote({kind: 'running', reading: null})).toBe('Claude is ranking. Ranked by file type meanwhile.');
+        expect(rankNote({kind: 'error', message: 'x'})).toBe('Claude could not rank. Ranked by file type.');
+        expect(rankNote(brief([{path: 'limit.go', tier: 'must', why: 'w'}]))).toBe('Ranked by Claude, riskiest first.');
+        expect(rankNote(brief([]))).toBe('Ranked by file type.');
     });
 });

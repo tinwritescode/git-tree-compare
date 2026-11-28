@@ -2109,6 +2109,26 @@ button:disabled {
     text-transform: uppercase;
 }
 
+.rank-note {
+    margin: 8px 10px 4px;
+    color: var(--text-dim);
+    font-size: 13px;
+}
+
+.rank-note.running {
+    color: var(--cool);
+}
+
+/* A row that changed tier when Claude's ranking landed glows periwinkle, the system's colour, then settles. */
+.row.moved {
+    animation: tier-moved 1.6s var(--ease) both;
+}
+
+@keyframes tier-moved {
+    0%, 40% { background: var(--cool-soft); }
+    100% { background: transparent; }
+}
+
 /* A short commit hash or "Branch" sits where a pull request number goes. */
 .local-row .pr-num {
     overflow: hidden;

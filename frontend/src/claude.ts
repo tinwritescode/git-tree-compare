@@ -1,6 +1,7 @@
 // Claude in the review: the events a task streams, the brief it writes, and the settings that
 // choose its model. Everything that arrives from the backend or from storage is parsed here once.
 import {basename} from './util';
+import {type Tier, type TierPlan, TIERS} from './triage';
 
 // What a running task reports, sent by the backend as claude:<taskId>. The last one is a result or an error.
 export type ClaudeEvent =
@@ -44,10 +45,11 @@ export type RiskLevel = 'low' | 'med' | 'high';
 export type Risk = {path: string; line: number; level: RiskLevel; why: string};
 export type Chapter = {title: string; paths: string[]};
 export type Untested = {path: string; line: number; what: string};
-export type Brief = {summary: string; risks: Risk[]; chapters: Chapter[]; untested: Untested[]};
+export type Brief = {summary: string; risks: Risk[]; chapters: Chapter[]; untested: Untested[]; ranking: TierPlan[]};
 
 export const RISK_RANK: Record<RiskLevel, number> = {low: 0, med: 1, high: 2};
 const isRiskLevel = (v: unknown): v is RiskLevel => v === 'low' || v === 'med' || v === 'high';
+const isTier = (v: unknown): v is Tier => TIERS.some(tier => tier === v);
 const isLine = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
 // listOf parses each entry of a list Claude wrote, dropping what does not parse.
@@ -76,6 +78,8 @@ export function parseBrief({value, paths}: {value: unknown; paths: ReadonlySet<s
         }),
         untested: listOf(value.untested, ({path, line, what}) =>
             (changed(path) && isLine(line) && typeof what === 'string' ? {path, line, what} : null)),
+        ranking: listOf(value.ranking, ({path, tier, why}) =>
+            (changed(path) && isTier(tier) && typeof why === 'string' ? {path, tier, why} : null)),
     };
 }
 
@@ -116,6 +120,24 @@ export function briefState({run, paths}: {run: BriefRun; paths: ReadonlySet<stri
     if (run.kind !== 'answered') return run;
     const brief = parseBrief({value: run.json, paths});
     return brief ? {kind: 'ready', brief, costUsd: run.costUsd} : {kind: 'error', message: 'Claude answered, but not with a brief.'};
+}
+
+// rankNote is the line above the "Ranked" tree: whether Claude's ranking or the file-type rules order it.
+export function rankNote(state: BriefState): string {
+    switch (state.kind) {
+        case 'off':
+            return 'Ranked by file type.';
+        case 'running':
+            return 'Claude is ranking. Ranked by file type meanwhile.';
+        case 'ready':
+            return state.brief.ranking.length ? 'Ranked by Claude, riskiest first.' : 'Ranked by file type.';
+        case 'error':
+            return 'Claude could not rank. Ranked by file type.';
+        default: {
+            const _exhaustive: never = state;
+            return _exhaustive;
+        }
+    }
 }
 
 // briefChip is the header's word on the brief, or null when there is none.

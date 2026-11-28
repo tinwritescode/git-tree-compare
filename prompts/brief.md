@@ -27,5 +27,12 @@ Answer with the JSON schema you were given:
   a reader should take, in reading order (for example "Schema", "Parser", "Callers", "Tests").
   Each changed file goes in at most one chapter. Use an empty list for small changes.
 - `untested`: changed behaviour that no test in the diff exercises, with the line in the new file.
+- `ranking`: every changed file, in the order a reviewer with little time should read them. Put
+  each in a tier: `must` for files whose change can break behaviour, security or data, or that the
+  rest of the change hangs on; `skim` for mechanical changes, tests and small wiring; `skip` for
+  version bumps, lock files, generated code and formatting. Rank by risk first; between files of
+  equal risk, put the one the other files depend on first. Never rank by the size of the diff.
+  `why` is one short sentence a reviewer reads in the file list, such as "Grants the page a new
+  permission." or "Version bump."
 
 Every `path` must be a changed file, written exactly as the diff names it after `b/`.

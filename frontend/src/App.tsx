@@ -47,7 +47,7 @@ import {BriefCard, FileBrief, type SinceNote} from './brief';
 import {ReviewDock} from './dock';
 import {
     briefChip, type BriefRun, briefRunStep, briefState, CLAUDE_TASKS, type ClaudeEvent, type ClaudeModels, type ClaudeTaskKind, modelChoices, modelFor,
-    parseClaudeEvent, parseClaudeModels, parsePRDescription, flipClaude, parseRepoList, type PRDescription, type RiskMark, riskMarks, TASK_LABEL,
+    parseClaudeEvent, parseClaudeModels, parsePRDescription, flipClaude, parseRepoList, type PRDescription, rankNote, type RiskMark, riskMarks, TASK_LABEL,
 } from './claude';
 import {FindingCard, type FindingControls, ThreadCheckView} from './claude-review';
 import {acceptFinding, type Commentable, type Finding, nextFinding, parseFindings, parseSettled, shownFindings, whyQuestion} from './findings';
@@ -332,7 +332,7 @@ function App() {
         () => groupByState({files: visibleChanges, record, chapters: shownBrief?.chapters ?? []}),
         [visibleChanges, record, shownBrief],
     );
-    const tiers = useMemo(() => groupByTier({files: visibleChanges, record}), [visibleChanges, record]);
+    const tiers = useMemo(() => groupByTier({files: visibleChanges, record, ranking: shownBrief?.ranking}), [visibleChanges, record, shownBrief]);
     // The files in the order on screen, skipping closed folders, sections and the Skip tier, so arrow keys and x follow what is shown.
     const files = useMemo(
         () => (treeView === 'state' ? sections.filter(s => !closedSections.has(s.kind)).flatMap(s => s.files)
@@ -2039,6 +2039,8 @@ function App() {
                             {treeView === 'ranked' && (
                                 <RankedList
                                     tiers={tiers}
+                                    note={rankNote(brief)}
+                                    ranking={brief.kind === 'running'}
                                     skipOpen={skipOpen}
                                     onToggleSkip={() => setSkipOpen(v => !v)}
                                     selectedPath={selected?.path}
@@ -2269,7 +2271,7 @@ function FileRow(props: RowProps & {file: FileChange; label: ReactNode; depth: n
     const classes = ['row', 'file', active && 'active', rest.picked.has(file.path) && 'picked', dim && 'generated', isReviewed && 'reviewed', why && 'has-why']
         .filter(Boolean).join(' ');
     return (
-        <li>
+        <li data-path={file.path}>
             <div className={classes} style={{paddingLeft: 8 + depth * 14}} onClick={e => rest.onPick(file, e)} onContextMenu={e => rest.onContextMenu(file, e)} aria-selected={active}>
                 <input
                     type="checkbox"
@@ -2347,15 +2349,19 @@ const TREE_VIEW_LABEL: Record<TreeView, string> = {folders: 'Folders', state: 'B
 
 // RankedList is the "Ranked" tree: Must read, Skim and Skip, each with how much of it is reviewed.
 // Every file carries why it sits in its tier. Skip starts closed.
-function RankedList(props: RowProps & {tiers: TierGroup[]; skipOpen: boolean; onToggleSkip: () => void}) {
-    const {tiers, skipOpen, onToggleSkip, ...rest} = props;
+function RankedList(props: RowProps & {tiers: TierGroup[]; note: string; ranking: boolean; skipOpen: boolean; onToggleSkip: () => void}) {
+    const {tiers, note, ranking, skipOpen, onToggleSkip, ...rest} = props;
+    const list = useRef<HTMLUListElement>(null);
+    useMoveRows(list, tiers);
     return (
-        <ul className="tree-list">
+        <>
+        <p className={ranking ? 'rank-note running' : 'rank-note'} role="status">{note}</p>
+        <ul className="tree-list" ref={list}>
             {tiers.map(group => {
                 const open = group.tier !== 'skip' || skipOpen;
                 const done = group.files.filter(f => rest.reviewed[f.file.path]).length;
                 return (
-                    <li key={group.tier} className={`tier tier-${group.tier}`}>
+                    <li key={group.tier} className={`tier tier-${group.tier}`} data-tier={group.tier}>
                         {group.tier === 'skip' ? (
                             <div className="row folder section-head" onClick={onToggleSkip} aria-expanded={open}>
                                 <span className={open ? 'caret open' : 'caret'}>▸</span>
@@ -2387,7 +2393,40 @@ function RankedList(props: RowProps & {tiers: TierGroup[]; skipOpen: boolean; on
                 );
             })}
         </ul>
+        </>
     );
+}
+
+// useMoveRows slides each file row from where it was to where it is now when the same files are
+// reordered, as when Claude's ranking lands or a reviewed file sinks, and flashes the rows that
+// changed tier. A filter that changes which files show just redraws.
+function useMoveRows(list: RefObject<HTMLUListElement | null>, tiers: TierGroup[]) {
+    const last = useRef<Map<string, {top: number; tier: string}>>(new Map());
+    useLayoutEffect(() => {
+        const el = list.current;
+        if (!el) return;
+        const now = new Map<string, {row: HTMLElement; top: number; tier: string}>();
+        el.querySelectorAll<HTMLElement>('li[data-path]').forEach(li => {
+            const row = li.querySelector<HTMLElement>('.row');
+            const tier = li.closest<HTMLElement>('[data-tier]')?.dataset.tier;
+            if (row && tier && li.dataset.path) now.set(li.dataset.path, {row, top: row.getBoundingClientRect().top, tier});
+        });
+        const before = last.current;
+        last.current = new Map([...now].map(([path, {top, tier}]) => [path, {top, tier}]));
+        const sameFiles = before.size === now.size && [...now.keys()].every(path => before.has(path));
+        if (!sameFiles || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        for (const [path, {row, top, tier}] of now) {
+            const was = before.get(path);
+            if (!was) continue;
+            const dy = was.top - top;
+            if (Math.abs(dy) > 1) row.animate([{transform: `translateY(${dy}px)`}, {transform: 'none'}], {duration: 520, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'});
+            if (was.tier !== tier) {
+                row.classList.remove('moved');
+                row.addEventListener('animationend', () => row.classList.remove('moved'), {once: true});
+                row.classList.add('moved');
+            }
+        }
+    }, [list, tiers]);
 }
 
 function DiffPanel(props: {
