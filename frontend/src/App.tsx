@@ -3071,9 +3071,17 @@ function flattenFiles(nodes: TreeNode[], collapsed: Set<string>): FileChange[] {
 export default App;
 
 // TreeResizer is the file list's right edge: drag it, or use the arrow keys on it, to widen the list.
-// A double-click puts the width back.
+// A double-click puts the width back. While dragging, the width goes straight onto the list, so the
+// app does not render again per pixel; it is kept (and stored) when the pointer lets go.
 function TreeResizer({width, onWidth}: {width: number; onWidth: (width: number) => void}) {
-    const drag = useRef<{x: number; width: number} | null>(null);
+    const drag = useRef<{x: number; width: number; list: HTMLElement} | null>(null);
+    const end = () => {
+        const d = drag.current;
+        if (!d) return;
+        drag.current = null;
+        document.body.classList.remove('resizing-tree');
+        onWidth(clampTreeWidth(d.list.getBoundingClientRect().width));
+    };
     return (
         <div
             className="tree-resizer"
@@ -3086,19 +3094,19 @@ function TreeResizer({width, onWidth}: {width: number; onWidth: (width: number) 
             tabIndex={0}
             title="Drag to resize the file list. Double-click to reset."
             onPointerDown={e => {
+                const list = e.currentTarget.previousElementSibling; // the file list sits right before its edge
+                if (e.button !== 0 || !(list instanceof HTMLElement)) return;
                 e.preventDefault();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                drag.current = {x: e.clientX, width};
+                drag.current = {x: e.clientX, width: list.getBoundingClientRect().width, list};
+                document.body.classList.add('resizing-tree');
             }}
             onPointerMove={e => {
-                if (drag.current) onWidth(clampTreeWidth(drag.current.width + e.clientX - drag.current.x));
+                const d = drag.current;
+                if (d) d.list.style.width = `${clampTreeWidth(d.width + e.clientX - d.x)}px`;
             }}
-            onPointerUp={() => {
-                drag.current = null;
-            }}
-            onPointerCancel={() => {
-                drag.current = null;
-            }}
+            onPointerUp={end}
+            onPointerCancel={end}
             onDoubleClick={() => onWidth(TREE_WIDTH.initial)}
             onKeyDown={e => {
                 const step = e.shiftKey ? 40 : 10;

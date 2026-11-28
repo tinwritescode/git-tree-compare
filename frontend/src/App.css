@@ -414,6 +414,7 @@ button:disabled {
 .tree {
     flex: none;
     width: 260px; /* the default; the resizer sets it inline */
+    max-width: calc(100% - 360px); /* the diff always keeps room beside it */
     overflow: auto;
     /* Shift-click selects files, so the browser's text selection must not paint over the rows. */
     user-select: none;
@@ -455,6 +456,12 @@ button:disabled {
 
 .tree-resizer:focus-visible {
     outline: none;
+}
+
+/* While the edge is dragged, the pointer keeps the resize cursor anywhere and selects no text. */
+body.resizing-tree {
+    cursor: col-resize;
+    user-select: none;
 }
 
 .tree-list {
