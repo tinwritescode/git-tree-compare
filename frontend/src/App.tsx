@@ -77,7 +77,7 @@ import {
     diffRange, type DiffMode, type DiffRange, fallbackNote, loadDiff, parseReviewedHeads, recordReviewedHeads, type ReviewedHeads, type ShownDiff, sinceHead,
 } from './since';
 import {buildTree, FileChange, SortMode, TreeNode} from './tree';
-import {groupByState, NOISE_LABEL, noiseOf, type NoiseReason, parseTreeViews, SECTION_TITLE, type Section, type SectionKind, type TreeViews} from './triage';
+import {groupByState, groupByTier, NOISE_LABEL, noiseOf, type NoiseReason, parseTreeViews, SECTION_TITLE, type Section, type SectionKind, TIER_TITLE, type TierGroup, TREE_VIEWS, type TreeView, type TreeViews} from './triage';
 import {main} from '../wailsjs/go/models';
 import {basename, buildMarkdown, dropOldest, folderOf, newUUID} from './util';
 import {Button} from './ui/button';
@@ -207,9 +207,10 @@ function App() {
     const [split, setSplit] = useState(() => readStore('git-tree-compare:split', false));
     const [fullFile, setFullFile] = useState(() => readStore('git-tree-compare:fullFile', false));
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-    // The folder tree or the "By state" sections, chosen per kind of review.
+    // The folder tree, the "By state" sections or the "Ranked" tiers, chosen per kind of review.
     const [treeViews, setTreeViews] = useState<TreeViews>(() => parseTreeViews(readStore<unknown>(TREE_VIEW_KEY, null)));
     const [closedSections, setClosedSections] = useState<Set<SectionKind>>(() => new Set(['reviewed', 'folded']));
+    const [skipOpen, setSkipOpen] = useState(false);
     const [notes, setNotes] = useState<Record<string, string>>({});
     const [noteOpen, setNoteOpen] = useState(false);
     const [prFileURL, setPrFileURL] = useState(''); // this file's diff on the open pull request
@@ -331,15 +332,21 @@ function App() {
         () => groupByState({files: visibleChanges, record, chapters: shownBrief?.chapters ?? []}),
         [visibleChanges, record, shownBrief],
     );
-    // The files in the order on screen, skipping closed folders and sections, so arrow keys and x follow what is shown.
+    const tiers = useMemo(() => groupByTier({files: visibleChanges, record}), [visibleChanges, record]);
+    // The files in the order on screen, skipping closed folders, sections and the Skip tier, so arrow keys and x follow what is shown.
     const files = useMemo(
-        () => (treeView === 'state'
-            ? sections.filter(s => !closedSections.has(s.kind)).flatMap(s => s.files)
+        () => (treeView === 'state' ? sections.filter(s => !closedSections.has(s.kind)).flatMap(s => s.files)
+            : treeView === 'ranked' ? tiers.filter(g => g.tier !== 'skip' || skipOpen).flatMap(g => g.files.map(f => f.file))
             : flattenFiles(tree, collapsed)),
-        [treeView, sections, closedSections, tree, collapsed],
+        [treeView, sections, closedSections, tiers, skipOpen, tree, collapsed],
     );
     // The ruler shows every file, closed sections included, in the same order.
-    const rulerFiles = useMemo(() => (treeView === 'state' ? sections.flatMap(s => s.files) : files), [treeView, sections, files]);
+    const rulerFiles = useMemo(
+        () => (treeView === 'state' ? sections.flatMap(s => s.files)
+            : treeView === 'ranked' ? tiers.flatMap(g => g.files.map(f => f.file))
+            : files),
+        [treeView, sections, tiers, files],
+    );
     const reviewed = useMemo(
         () => Object.fromEntries(changes.filter(c => isReviewed(record, c.path)).map(c => [c.path, 'reviewed'])),
         [changes, record],
@@ -761,10 +768,17 @@ function App() {
         }
     }
 
+    // g steps through the trees: Folders, By state, Ranked.
     function toggleTreeView() {
         if (!subject) return;
         const kind = subject.kind;
-        setTreeViews(views => ({...views, [kind]: views[kind] === 'state' ? 'folders' : 'state'}));
+        setTreeViews(views => ({...views, [kind]: TREE_VIEWS[(TREE_VIEWS.indexOf(views[kind]) + 1) % TREE_VIEWS.length]}));
+    }
+
+    function showTreeView(view: TreeView) {
+        if (!subject) return;
+        const kind = subject.kind;
+        setTreeViews(views => ({...views, [kind]: view}));
     }
 
     function toggleSection(kind: SectionKind) {
@@ -1683,7 +1697,7 @@ function App() {
         ...(reviewing ? [
             {id: 'ws', label: ignoreWS ? 'Show whitespace changes' : 'Ignore whitespace changes', hint: 'b', run: () => setIgnoreWS(v => !v)},
             {id: 'sort', label: sort === 'name' ? 'Sort files by size of change' : 'Sort files by name', run: () => setSort(s => (s === 'name' ? 'size' : 'name'))},
-            {id: 'view', label: treeView === 'state' ? 'Show files by folder' : 'Group files by state', hint: 'g', run: toggleTreeView},
+            {id: 'view', label: `Arrange files: ${TREE_VIEW_LABEL[TREE_VIEWS[(TREE_VIEWS.indexOf(treeView) + 1) % TREE_VIEWS.length]]}`, hint: 'g', run: toggleTreeView},
             ...(sinceFrom ? [{
                 id: 'since', label: diffMode === 'since' ? 'Show the whole pull request' : 'Show changes since my review', hint: 's', run: toggleSince,
             }] : []),
@@ -1937,6 +1951,23 @@ function App() {
                     <div className={split ? 'panes split' : 'panes'}>
                         <aside className="tree">
                             {changes.length > 0 && (
+                                <div className="tree-tabs" role="tablist" aria-label="Arrange files">
+                                    {TREE_VIEWS.map(view => (
+                                        <button
+                                            key={view}
+                                            type="button"
+                                            role="tab"
+                                            className="tree-tab"
+                                            aria-selected={treeView === view}
+                                            onClick={() => showTreeView(view)}
+                                            title={`${TREE_VIEW_LABEL[view]} (g)`}
+                                        >
+                                            {TREE_VIEW_LABEL[view]}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            {changes.length > 0 && (
                                 <div className="tree-head">
                                     <input
                                         ref={filterInput}
@@ -1947,13 +1978,6 @@ function App() {
                                         value={filter}
                                         onChange={e => setFilter(e.target.value)}
                                     />
-                                    <Button
-                                        aria-pressed={treeView === 'state'}
-                                        onClick={toggleTreeView}
-                                        title={treeView === 'state' ? 'Show files by folder (g)' : 'Group files by state (g)'}
-                                    >
-                                        {treeView === 'state' ? 'By state' : 'Folders'}
-                                    </Button>
                                 </div>
                             )}
                             {picked.length > 1 && (
@@ -1998,6 +2022,25 @@ function App() {
                                     sections={sections}
                                     closed={closedSections}
                                     onToggleSection={toggleSection}
+                                    selectedPath={selected?.path}
+                                    picked={pickedSet}
+                                    reviewed={reviewed}
+                                    notes={notes}
+                                    comments={commentCounts}
+                                    drafts={draftCountByPath}
+                                    changedSinceReview={changedSinceReview}
+                                    unsynced={unsynced}
+                                    risks={risks}
+                                    onToggleReviewed={path => toggleFiles([path])}
+                                    onPick={pickFile}
+                                    onContextMenu={openFileMenu}
+                                />
+                            )}
+                            {treeView === 'ranked' && (
+                                <RankedList
+                                    tiers={tiers}
+                                    skipOpen={skipOpen}
+                                    onToggleSkip={() => setSkipOpen(v => !v)}
                                     selectedPath={selected?.path}
                                     picked={pickedSet}
                                     reviewed={reviewed}
@@ -2219,11 +2262,11 @@ function TreeItem(props: TreeProps & {node: TreeNode; depth: number}) {
 }
 
 // FileRow is one changed file: its review checkbox, status, name and markers.
-function FileRow(props: RowProps & {file: FileChange; label: ReactNode; depth: number; dim?: boolean; noise?: NoiseReason | null}) {
-    const {file, label, depth, dim, noise, ...rest} = props;
+function FileRow(props: RowProps & {file: FileChange; label: ReactNode; depth: number; dim?: boolean; noise?: NoiseReason | null; why?: {text: string; byClaude: boolean}}) {
+    const {file, label, depth, dim, noise, why, ...rest} = props;
     const active = file.path === rest.selectedPath;
     const isReviewed = !!rest.reviewed[file.path];
-    const classes = ['row', 'file', active && 'active', rest.picked.has(file.path) && 'picked', dim && 'generated', isReviewed && 'reviewed']
+    const classes = ['row', 'file', active && 'active', rest.picked.has(file.path) && 'picked', dim && 'generated', isReviewed && 'reviewed', why && 'has-why']
         .filter(Boolean).join(' ');
     return (
         <li>
@@ -2253,6 +2296,7 @@ function FileRow(props: RowProps & {file: FileChange; label: ReactNode; depth: n
                 {rest.changedSinceReview.has(file.path) && <span className="changed-tag" title="Changed by a push after you reviewed it">changed</span>}
                 {rest.unsynced.has(file.path) && <span className="unsynced" title="Not on GitHub yet, retrying">●</span>}
                 <span className="counts"><span className="added">+{file.added}</span> <span className="deleted">−{file.deleted}</span></span>
+                {why && <span className={why.byClaude ? 'rank-why' : 'rank-why rule'}>{why.text}</span>}
             </div>
         </li>
     );
@@ -2289,6 +2333,53 @@ function StateList(props: RowProps & {sections: Section[]; closed: Set<SectionKi
                                             />
                                         ))}
                                     </Fragment>
+                                ))}
+                            </ul>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
+const TREE_VIEW_LABEL: Record<TreeView, string> = {folders: 'Folders', state: 'By state', ranked: 'Ranked'};
+
+// RankedList is the "Ranked" tree: Must read, Skim and Skip, each with how much of it is reviewed.
+// Every file carries why it sits in its tier. Skip starts closed.
+function RankedList(props: RowProps & {tiers: TierGroup[]; skipOpen: boolean; onToggleSkip: () => void}) {
+    const {tiers, skipOpen, onToggleSkip, ...rest} = props;
+    return (
+        <ul className="tree-list">
+            {tiers.map(group => {
+                const open = group.tier !== 'skip' || skipOpen;
+                const done = group.files.filter(f => rest.reviewed[f.file.path]).length;
+                return (
+                    <li key={group.tier} className={`tier tier-${group.tier}`}>
+                        {group.tier === 'skip' ? (
+                            <div className="row folder section-head" onClick={onToggleSkip} aria-expanded={open}>
+                                <span className={open ? 'caret open' : 'caret'}>▸</span>
+                                <span className="name tier-name">{TIER_TITLE.skip}</span>
+                                <span className="counts">{group.files.length} files</span>
+                            </div>
+                        ) : (
+                            <div className="tier-head">
+                                <span className="tier-name">{TIER_TITLE[group.tier]}</span>
+                                <span className="counts">{done}/{group.files.length}</span>
+                                <span className="tier-meter" aria-hidden="true"><i style={{width: `${(done / group.files.length) * 100}%`}}/></span>
+                            </div>
+                        )}
+                        {open && (
+                            <ul className="tree-list">
+                                {group.files.map(({file, why, byClaude}) => (
+                                    <FileRow
+                                        key={file.path}
+                                        file={file}
+                                        label={<>{basename(file.path)}<span className="dir">{folderOf(file.path)}</span></>}
+                                        depth={1}
+                                        why={{text: why, byClaude}}
+                                        {...rest}
+                                    />
                                 ))}
                             </ul>
                         )}

@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {emptyRecord} from './review';
 import type {FileChange} from './tree';
-import {groupByChapter, groupByState, noiseOf, parseTreeViews, readingOrder} from './triage';
+import {groupByChapter, groupByState, groupByTier, noiseOf, parseTreeViews, readingOrder} from './triage';
 
 const file = (path: string, more: Partial<FileChange> = {}): FileChange => ({path, status: 'M', added: 1, deleted: 1, ...more});
 const paths = (files: {path: string}[]) => files.map(f => f.path);
@@ -177,13 +177,55 @@ describe('groupByState with chapters', () => {
 });
 
 describe('parseTreeViews', () => {
-    it('starts pull requests by state and local reviews as folders', () => {
-        expect(parseTreeViews(null)).toEqual({pr: 'state', local: 'folders'});
+    it('starts pull requests ranked and local reviews as folders', () => {
+        expect(parseTreeViews(null)).toEqual({pr: 'ranked', local: 'folders'});
     });
 
     it('keeps a saved choice and drops what it does not know', () => {
         expect(parseTreeViews({pr: 'folders', local: 'state'})).toEqual({pr: 'folders', local: 'state'});
-        expect(parseTreeViews({pr: 'tiles', local: 3})).toEqual({pr: 'state', local: 'folders'});
-        expect(parseTreeViews('state')).toEqual({pr: 'state', local: 'folders'});
+        expect(parseTreeViews({pr: 'state', local: 'ranked'})).toEqual({pr: 'state', local: 'ranked'});
+        expect(parseTreeViews({pr: 'tiles', local: 3})).toEqual({pr: 'ranked', local: 'folders'});
+        expect(parseTreeViews('state')).toEqual({pr: 'ranked', local: 'folders'});
+    });
+});
+
+describe('groupByTier', () => {
+    const tiers = (groups: ReturnType<typeof groupByTier>) =>
+        groups.map(g => [g.tier, g.files.map(f => [f.file.path, f.why, f.byClaude])]);
+
+    it('ranks by file type until Claude has ranked: noise to skip, tests, docs and config to skim, the rest to read', () => {
+        const files = [file('README.md'), file('src/app.ts'), file('src/app.test.ts'), file('Cargo.lock'), file('db/schema.sql'), file('tauri.json')];
+        expect(tiers(groupByTier({files, record: emptyRecord}))).toEqual([
+            ['must', [['db/schema.sql', 'schema', false], ['src/app.ts', 'code', false]]],
+            ['skim', [['src/app.test.ts', 'test', false], ['README.md', 'docs', false], ['tauri.json', 'config', false]]],
+            ['skip', [['Cargo.lock', 'lock file', false]]],
+        ]);
+    });
+
+    it('follows Claude for the files it ranks, in its order, and the rules for the rest', () => {
+        const files = [file('a.ts'), file('b.ts'), file('c.ts'), file('perms.json'), file('Cargo.toml')];
+        const ranking = [
+            {path: 'perms.json', tier: 'must' as const, why: 'Grants a permission.'},
+            {path: 'b.ts', tier: 'must' as const, why: 'New listener.'},
+            {path: 'a.ts', tier: 'skim' as const, why: 'One line.'},
+            {path: 'Cargo.toml', tier: 'skip' as const, why: 'Version bump.'},
+        ];
+        expect(tiers(groupByTier({files, record: emptyRecord, ranking}))).toEqual([
+            ['must', [['perms.json', 'Grants a permission.', true], ['b.ts', 'New listener.', true], ['c.ts', 'code', false]]],
+            ['skim', [['a.ts', 'One line.', true]]],
+            ['skip', [['Cargo.toml', 'Version bump.', true]]],
+        ]);
+    });
+
+    it('sinks reviewed files to the end of their tier', () => {
+        const files = [file('a.ts'), file('b.ts'), file('c.ts')];
+        const record = {states: {'a.ts': 'VIEWED'}, pending: {}};
+        expect(tiers(groupByTier({files, record}))).toEqual([
+            ['must', [['b.ts', 'code', false], ['c.ts', 'code', false], ['a.ts', 'code', false]]],
+        ]);
+    });
+
+    it('has no tiers without files', () => {
+        expect(groupByTier({files: [], record: emptyRecord})).toEqual([]);
     });
 });

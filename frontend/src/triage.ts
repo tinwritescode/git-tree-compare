@@ -150,13 +150,52 @@ export function groupByState({files, record, chapters = []}: {files: FileChange[
         .filter(s => s.files.length > 0);
 }
 
+// The "Ranked" tree: files in tiers by how much they need a careful read. Claude's ranking from
+// the brief wins for the files it names; the rest, and every file before the brief lands or with
+// Claude off, are tiered by type: noise to skip, tests, docs and config to skim, the rest to read.
+export type Tier = 'must' | 'skim' | 'skip';
+export type TierPlan = {path: string; tier: Tier; why: string};
+// why is Claude's sentence, or the rule's word (a NoiseReason label or a file type) when byClaude is false.
+export type RankedFile = {file: FileChange; why: string; byClaude: boolean};
+export type TierGroup = {tier: Tier; files: RankedFile[]};
+
+export const TIERS: Tier[] = ['must', 'skim', 'skip'];
+export const TIER_TITLE: Record<Tier, string> = {must: 'Must read', skim: 'Skim', skip: 'Skip'};
+const RULE_TIER: Record<Rank, Tier> = {schema: 'must', types: 'must', code: 'must', test: 'skim', docs: 'skim', config: 'skim'};
+
+function tierByRule(file: FileChange): {tier: Tier; why: string} {
+    const noise = noiseOf(file);
+    if (noise) return {tier: 'skip', why: NOISE_LABEL[noise]};
+    const rank = rankOf(file.path);
+    return {tier: RULE_TIER[rank], why: rank};
+}
+
+// groupByTier puts each file in its tier: Claude's files first in Claude's order, then the rest in
+// reading order, and reviewed files last. Empty tiers are left out.
+export function groupByTier({files, record, ranking = []}: {files: FileChange[]; record: ReviewRecord; ranking?: TierPlan[]}): TierGroup[] {
+    const plan = new Map<string, TierPlan & {order: number}>();
+    ranking.forEach((p, order) => plan.has(p.path) || plan.set(p.path, {...p, order}));
+    const placed = readingOrder(files).map(file => {
+        const p = plan.get(file.path);
+        return p
+            ? {file, tier: p.tier, why: p.why, byClaude: true, order: p.order}
+            : {file, ...tierByRule(file), byClaude: false, order: ranking.length};
+    });
+    const done = (f: {file: FileChange}) => Number(isReviewed(record, f.file.path));
+    placed.sort((a, b) => done(a) - done(b) || a.order - b.order);
+    return TIERS
+        .map(tier => ({tier, files: placed.filter(f => f.tier === tier).map(({file, why, byClaude}) => ({file, why, byClaude}))}))
+        .filter(g => g.files.length > 0);
+}
+
 // Which tree a review starts with, per kind of review. Saved, so it is read back as unknown.
-export type TreeView = 'folders' | 'state';
+export type TreeView = 'folders' | 'state' | 'ranked';
 export type TreeViews = {pr: TreeView; local: TreeView};
 
-export const DEFAULT_TREE_VIEWS: TreeViews = {pr: 'state', local: 'folders'};
+export const TREE_VIEWS: TreeView[] = ['folders', 'state', 'ranked'];
+export const DEFAULT_TREE_VIEWS: TreeViews = {pr: 'ranked', local: 'folders'};
 
-const isTreeView = (v: unknown): v is TreeView => v === 'folders' || v === 'state';
+const isTreeView = (v: unknown): v is TreeView => TREE_VIEWS.some(view => view === v);
 
 export function parseTreeViews(value: unknown): TreeViews {
     if (typeof value !== 'object' || value === null) return DEFAULT_TREE_VIEWS;
