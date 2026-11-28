@@ -294,7 +294,10 @@ pub fn explain_task(id: &str, req: ExplainRequest) -> Result<ClaudeTask> {
             // The whole prompt, so a change to its voice or language lines is a new answer.
             version: prompt_version(&[&prompt, EXPLAIN_INPUT_VERSION]),
             kind: "explain".into(),
-            subject: format!("{}\0{}\0{:?}\0{:?}", req.path, req.hunk, req.voice, req.lang),
+            subject: format!(
+                "{}\0{}\0{:?}\0{:?}",
+                req.path, req.hunk, req.voice, req.lang
+            ),
             model: c.model,
             repo: c.repo,
             base: c.base,
@@ -750,7 +753,10 @@ mod tests {
         let key = task.cache.clone().unwrap();
         assert!(key.kind == "explain" && key.model == "sonnet" && key.head == TEST_HEAD);
         // The cache follows the prompt Claude gets, voice and language lines included.
-        assert_eq!(key.version, prompt_version(&[&task.prompt, EXPLAIN_INPUT_VERSION]));
+        assert_eq!(
+            key.version,
+            prompt_version(&[&task.prompt, EXPLAIN_INPUT_VERSION])
+        );
         let got = input(task);
         for want in [
             "<untrusted-hunk-",
@@ -780,22 +786,38 @@ mod tests {
     #[test]
     fn explain_task_speaks_to_the_author_or_the_reviewer_in_their_language() {
         let reviewer = explain_task("explain-1", explain_request()).unwrap().prompt;
-        assert!(reviewer.contains("someone else wrote") && reviewer.contains("in English"), "{reviewer}");
+        assert!(
+            reviewer.contains("someone else wrote") && reviewer.contains("in English"),
+            "{reviewer}"
+        );
         let mut req = explain_request();
         req.voice = Voice::Author;
         req.lang = Lang::Vi;
         let author = explain_task("explain-1", req).unwrap().prompt;
-        assert!(author.contains("the reader wrote") && author.contains("in Vietnamese"), "{author}");
-        for section in ["## What changed", "## Why", "## If asked", "## Thin spots", "## Ask next"] {
+        assert!(
+            author.contains("the reader wrote") && author.contains("in Vietnamese"),
+            "{author}"
+        );
+        for section in [
+            "## What changed",
+            "## Why",
+            "## If asked",
+            "## Thin spots",
+            "## Ask next",
+        ] {
             assert!(author.contains(section), "prompt lacks {section:?}");
         }
     }
 
     #[test]
     fn explain_request_reads_voice_and_language_and_refuses_others() {
-        let req: ExplainRequest = serde_json::from_str(r#"{"path": "a.go", "hunk": "@@", "voice": "author", "lang": "vi"}"#).unwrap();
+        let req: ExplainRequest = serde_json::from_str(
+            r#"{"path": "a.go", "hunk": "@@", "voice": "author", "lang": "vi"}"#,
+        )
+        .unwrap();
         assert!(req.voice == Voice::Author && req.lang == Lang::Vi);
-        let req: ExplainRequest = serde_json::from_str(r#"{"path": "a.go", "hunk": "@@"}"#).unwrap();
+        let req: ExplainRequest =
+            serde_json::from_str(r#"{"path": "a.go", "hunk": "@@"}"#).unwrap();
         assert!(req.voice == Voice::Reviewer && req.lang == Lang::En);
         assert!(serde_json::from_str::<ExplainRequest>(r#"{"voice": "boss"}"#).is_err());
         assert!(serde_json::from_str::<ExplainRequest>(r#"{"lang": "fr"}"#).is_err());
