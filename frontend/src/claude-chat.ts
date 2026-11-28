@@ -82,6 +82,7 @@ export function teachSections(text: string): TeachAnswer {
             at = TEACH_HEADINGS[line];
             continue;
         }
+        if (line.startsWith('## ')) at = null; // a heading it does not know ends the section, and shows as is
         if (at === null) {
             loose.push(raw);
         } else if (!line) {

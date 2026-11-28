@@ -276,10 +276,11 @@ pub fn explain_task(id: &str, req: ExplainRequest) -> Result<ClaudeTask> {
         "hunk",
         &format!("File: {}\n\n{}", req.path, cap_text(&req.hunk, MAX_HUNK)),
     );
+    let prompt = explain_prompt(req.voice, req.lang);
     Ok(ClaudeTask {
         id: id.into(),
         kind: "explain".into(),
-        prompt: explain_prompt(req.voice, req.lang),
+        prompt: prompt.clone(),
         schema: String::new(),
         input: Box::new(move || Ok(input.clone())),
         model: c.model.clone(),
@@ -290,7 +291,8 @@ pub fn explain_task(id: &str, req: ExplainRequest) -> Result<ClaudeTask> {
         repo: c.repo.clone(),
         head: c.head.clone(),
         cache: Some(CacheKey {
-            version: prompt_version(&[EXPLAIN_PROMPT, EXPLAIN_INPUT_VERSION]),
+            // The whole prompt, so a change to its voice or language lines is a new answer.
+            version: prompt_version(&[&prompt, EXPLAIN_INPUT_VERSION]),
             kind: "explain".into(),
             subject: format!("{}\0{}\0{:?}\0{:?}", req.path, req.hunk, req.voice, req.lang),
             model: c.model,
@@ -747,6 +749,8 @@ mod tests {
         assert_eq!(task.budget_usd, EXPLAIN_BUDGET_USD);
         let key = task.cache.clone().unwrap();
         assert!(key.kind == "explain" && key.model == "sonnet" && key.head == TEST_HEAD);
+        // The cache follows the prompt Claude gets, voice and language lines included.
+        assert_eq!(key.version, prompt_version(&[&task.prompt, EXPLAIN_INPUT_VERSION]));
         let got = input(task);
         for want in [
             "<untrusted-hunk-",

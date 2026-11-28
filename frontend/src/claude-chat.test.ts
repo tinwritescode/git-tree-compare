@@ -196,5 +196,7 @@ describe('teachSections', () => {
     it('keeps text outside the sections, so an answer in another shape still shows', () => {
         expect(teachSections('It adds a cache.\n\nNo tests.')).toMatchObject({what: '', loose: 'It adds a cache.\n\nNo tests.'});
         expect(teachSections('## Verdict\nShip it.').loose).toBe('## Verdict\nShip it.');
+        // A heading it does not know ends the section before it.
+        expect(teachSections('## Why\nIt caches.\n## Verdict\nShip it.')).toMatchObject({why: 'It caches.', loose: '## Verdict\nShip it.'});
     });
 });

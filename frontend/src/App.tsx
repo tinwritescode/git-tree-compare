@@ -138,7 +138,7 @@ type OpenRequest = {repo?: string; error?: string; review?: main.LocalReview; li
 // The Claude panel on the right: an explanation of one hunk, or the review's Ask conversation.
 // at is the hunk Teach me explains, so the diff can mark it. history holds the finished explanations
 // before it, for Back. back on Ask is the explanation a follow-up came from.
-type TeachAt = {path: string; hunk: number; header: string};
+type TeachAt = {path: string; hunk: number; header: string; text: string}; // text, to ask again in another language
 type ExplainState = {kind: 'explain'; at: TeachAt; turn: Turn; history: {at: TeachAt; turn: Turn}[]};
 type ClaudePanelState = ExplainState | {kind: 'ask'; back: ExplainState | null};
 
@@ -1619,19 +1619,24 @@ function App() {
             showFlash('This file has no hunk to explain.');
             return;
         }
+        askTeach({at: {path: selected.path, hunk: hunk.index, header: hunk.header, text: hunk.text}, lang});
+    }
+
+    // askTeach asks Claude about one hunk and shows the answer in Teach me.
+    function askTeach({at, lang}: {at: TeachAt; lang: TeachLang}) {
+        if (!commits) return;
         stopClaude();
         const taskId = `explain-${newDraftId()}`;
-        const path = selected.path;
-        const at = {path, hunk: hunk.index, header: hunk.header};
+        const {path} = at;
         const before = claudePanel?.kind === 'explain' ? claudePanel : claudePanel?.kind === 'ask' ? claudePanel.back : null;
         // Back skips the same hunk asked again, and an answer that never finished.
-        const keep = before && before.turn.status.kind === 'done' && (before.at.path !== path || before.at.hunk !== hunk.index);
+        const keep = before && before.turn.status.kind === 'done' && (before.at.path !== path || before.at.hunk !== at.hunk);
         const history = before ? (keep ? [...before.history, {at: before.at, turn: before.turn}] : before.history) : [];
-        setClaudePanel({kind: 'explain', at, history, turn: startTurn({taskId, ask: `${path} ${hunk.header}`})});
+        setClaudePanel({kind: 'explain', at, history, turn: startTurn({taskId, ask: `${path} ${at.header}`})});
         runClaude({
             taskId,
             start: () => StartExplain(taskId, main.ExplainRequest.createFrom({
-                change: changeRef({kind: 'explain', commits, fresh: false}), path, hunk: hunk.text, voice: teachVoice, lang,
+                change: changeRef({kind: 'explain', commits, fresh: false}), path, hunk: at.text, voice: teachVoice, lang,
             })),
             onEvent: event => setClaudePanel(p => (p?.kind === 'explain' && p.turn.taskId === taskId ? {...p, turn: turnStep(p.turn, event)} : p)),
         });
@@ -1650,7 +1655,7 @@ function App() {
 
     function changeTeachLang(lang: TeachLang) {
         setTeachLang(lang);
-        if (claudePanel?.kind === 'explain' && claudePanel.at.path === selected?.path) explainHunk({index: claudePanel.at.hunk, lang});
+        if (claudePanel?.kind === 'explain') askTeach({at: claudePanel.at, lang});
     }
 
     // A follow-up from Teach me goes to the review's Ask conversation, naming the hunk, with a way back.
