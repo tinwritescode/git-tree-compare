@@ -133,7 +133,7 @@ function newDraftId(): string {
 // A diff line chosen with a click, where c drafts a line comment.
 type LineFocus = {path: string; side: Side; line: number};
 
-type OpenRequest = {repo?: string; error?: string; review?: main.LocalReview; link?: main.OpenLink};
+type OpenRequest = {repo?: string; error?: string; pr?: number; review?: main.LocalReview; link?: main.OpenLink};
 
 // The Claude panel on the right: an explanation of one hunk, or the review's Ask conversation.
 // at is the hunk Teach me explains, so the diff can mark it. history holds the finished explanations
@@ -659,7 +659,8 @@ function App() {
                 setRepo(req.repo);
                 setLanding(false);
             }
-            if (req.review) setLaunch({kind: 'local', review: req.review});
+            if (req.pr) setLaunch({kind: 'pr', number: req.pr}); // a branch with an open pull request
+            else if (req.review) setLaunch({kind: 'local', review: req.review});
             if (req.link) openLink(req.link);
         }
         TakePendingRepo().then(apply).catch(() => {});

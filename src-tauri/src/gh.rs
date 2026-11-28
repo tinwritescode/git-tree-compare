@@ -120,21 +120,46 @@ pub fn list_prs(repo: &str) -> Result<Vec<PRInfo>> {
     parse_pr_list(&out, String::from_utf8_lossy(&login).trim(), &requested)
 }
 
+/// PR_VIEW_FIELDS is what the app asks `gh pr view` for.
+const PR_VIEW_FIELDS: &str = "number,state,baseRefName";
+
+/// PrView is one pull request as `gh pr view --json PR_VIEW_FIELDS` reports it.
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct PrView {
+    number: i64,
+    state: String,
+    base_ref_name: String,
+}
+
+/// open_pr reads `gh pr view` output, and keeps the pull request only while it is open.
+fn open_pr(out: &[u8]) -> Option<PrView> {
+    parse_json::<PrView>(out)
+        .ok()
+        .filter(|pr| pr.state == "OPEN")
+}
+
 /// current_pr_number returns the open pull request of the checked-out branch, or 0 when it has none.
 pub fn current_pr_number(repo: &str) -> i64 {
-    #[derive(Deserialize, Default)]
-    #[serde(default)]
-    struct Pr {
-        number: i64,
-        state: String,
-    }
-    let Ok(out) = run_gh(repo, &["pr", "view", "--json", "number,state"]) else {
-        return 0;
-    };
-    match parse_json::<Pr>(&out) {
-        Ok(pr) if pr.state == "OPEN" => pr.number,
-        _ => 0,
-    }
+    run_gh(repo, &["pr", "view", "--json", PR_VIEW_FIELDS])
+        .ok()
+        .and_then(|out| open_pr(&out))
+        .map_or(0, |pr| pr.number)
+}
+
+/// branch_pr returns the open pull request that a --branch launch opens instead of the bare branch.
+/// Marks made on a pull request reach GitHub; marks made on a branch stay in the app.
+pub fn branch_pr(repo: &str, branch: &str, base: &str) -> Option<i64> {
+    let out = run_gh(repo, &["pr", "view", branch, "--json", PR_VIEW_FIELDS]).ok()?;
+    launch_pr(base, &out)
+}
+
+/// launch_pr reads `gh pr view <branch>` output for a --branch launch: the open pull request's
+/// number, or None when there is none or --base named another base than the pull request's.
+fn launch_pr(base: &str, out: &[u8]) -> Option<i64> {
+    let pr = open_pr(out)?;
+    let named = base.strip_prefix("origin/").unwrap_or(base);
+    (base.is_empty() || named == pr.base_ref_name).then_some(pr.number)
 }
 
 /// remote_for_pr picks the remote that hosts the pull request, so forks with an `upstream` work.
@@ -193,6 +218,31 @@ pub fn prepare_review(repo: &str, pr: &PRInfo) -> Result<ReviewTarget> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_branch_launch_opens_its_open_pull_request() {
+        let open = br#"{"number":2,"state":"OPEN","baseRefName":"feat/base"}"#;
+        let cases: [(&str, &[u8], Option<i64>); 6] = [
+            ("", open, Some(2)),                 // no base named
+            ("feat/base", open, Some(2)),        // its base named
+            ("origin/feat/base", open, Some(2)), // its base named on origin
+            ("main", open, None), // another base, so the branch diff is what was asked
+            (
+                "",
+                br#"{"number":2,"state":"MERGED","baseRefName":"main"}"#,
+                None,
+            ),
+            ("", b"", None), // no pull request
+        ];
+        for (base, out, want) in cases {
+            assert_eq!(
+                launch_pr(base, out),
+                want,
+                "base {base:?}, out {}",
+                String::from_utf8_lossy(out)
+            );
+        }
+    }
 
     #[test]
     fn groups_pull_requests_for_the_viewer() {

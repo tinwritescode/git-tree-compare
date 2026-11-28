@@ -72,12 +72,15 @@ impl Serialize for CmdError {
 type Res<T> = Result<T, CmdError>;
 
 /// OpenRequest asks the frontend to show a repository, or reports why it could not.
-/// Review is set when the command line asked for a commit or a branch. Link is set instead of Repo
+/// Pr is set when the command line asked for a branch that has an open pull request. Review is
+/// set when it asked for a commit, or a branch without one. Link is set instead of Repo
 /// when a URL asked for a pull request: only the frontend knows which repositories were opened before.
 #[derive(Serialize, Clone, Default)]
 struct OpenRequest {
     repo: String,
     error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pr: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     review: Option<LocalReview>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -94,8 +97,17 @@ struct AppState {
 /// and tells the frontend to show them.
 fn request_open(app: &AppHandle, l: &Launch) {
     let req = git::resolve_repo(&l.path).and_then(|root| {
+        let pr = if l.commit.is_empty() && !l.branch.is_empty() {
+            gh::branch_pr(&root, &l.branch, &l.base)
+        } else {
+            None
+        };
         Ok(OpenRequest {
-            review: localreview::launch_review(&root, l)?,
+            review: match pr {
+                Some(_) => None,
+                None => localreview::launch_review(&root, l)?,
+            },
+            pr,
             repo: root,
             ..Default::default()
         })
