@@ -104,24 +104,6 @@ function AskBox({initial, busy, onSend, onClose}: {initial: string; busy: boolea
     );
 }
 
-// ClaudeSwitch turns Claude on or off. Off, no task runs, so nothing is spent.
-export function ClaudeSwitch({on, onFlip}: {on: boolean; onFlip: () => void}) {
-    return (
-        <button
-            type="button"
-            role="switch"
-            aria-checked={on}
-            className="claude-switch"
-            onClick={onFlip}
-            title={on
-                ? 'Claude writes a brief and looks for findings when a review opens. Turn it off to spend nothing.'
-                : 'Claude is off: no brief, findings, Teach me or Ask. Turning it on starts a brief for the open review.'}
-        >
-            <span className="claude-switch-knob" aria-hidden="true"/>Claude {on ? 'on' : 'off'}
-        </button>
-    );
-}
-
 // TeachPanel is Teach me: one hunk explained in five parts as Claude streams them. What changed and
 // why, then the questions a reviewer is likely to ask with an answer, where the hunk is thin, and
 // follow-ups that go to Ask. The reviewer's questions sit in night ink; the answers carry Claude's dashed edge.

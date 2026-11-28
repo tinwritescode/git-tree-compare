@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {
-    rankNote, type BriefRun, briefRunStep, briefState, modelChoices, modelFor, parseBrief, parseClaudeEvent, parseClaudeModels, parsePRDescription, parseRepoList,
-    riskMarks, flipClaude, type BriefState} from './claude';
+    rankNote, type BriefRun, briefRunStep, briefState, modelChoices, modelFor, parseBrief, parseClaudeEvent, parseClaudeModels, parsePRDescription,
+    riskMarks, type BriefState} from './claude';
 import type {TierPlan} from './triage';
 
 const paths = new Set(['limit.go', 'limit_test.go', 'server.go']);
@@ -139,13 +139,6 @@ describe('model settings', () => {
     });
 });
 
-describe('parseRepoList', () => {
-    it('keeps strings only', () => {
-        expect(parseRepoList(['/a', 3, '/b'])).toEqual(['/a', '/b']);
-        expect(parseRepoList({})).toEqual([]);
-    });
-});
-
 describe('parsePRDescription', () => {
     it('keeps a one-line title and the body', () => {
         expect(parsePRDescription({title: '  Add limits\n', body: 'Adds a limit.'})).toEqual({title: 'Add limits', body: 'Adds a limit.'});
@@ -156,21 +149,6 @@ describe('parsePRDescription', () => {
         expect(parsePRDescription({title: ' ', body: 'x'})).toBeNull();
         expect(parsePRDescription({body: 'x'})).toBeNull();
         expect(parsePRDescription('Add limits')).toBeNull();
-    });
-});
-
-describe('flipClaude', () => {
-    it('turns Claude off everywhere when it is on here', () => {
-        expect(flipClaude({off: false, excluded: ['/other'], repo: '/here'})).toEqual({off: true, excluded: ['/other']});
-    });
-
-    it('turns Claude back on', () => {
-        expect(flipClaude({off: true, excluded: [], repo: '/here'})).toEqual({off: false, excluded: []});
-    });
-
-    it('turns Claude on here when only this repository had it off', () => {
-        expect(flipClaude({off: false, excluded: ['/here', '/other'], repo: '/here'})).toEqual({off: false, excluded: ['/other']});
-        expect(flipClaude({off: true, excluded: ['/here'], repo: '/here'})).toEqual({off: false, excluded: []});
     });
 });
 

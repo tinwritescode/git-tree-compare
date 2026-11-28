@@ -19,7 +19,7 @@ export function DraftEditor({initial, typed, label, placeholder, polisher, onTyp
     typed: string;
     label: string;
     placeholder: string;
-    polisher: Polisher | null; // null when Claude is off
+    polisher: Polisher | null; // null without Claude
     onType: (body: string) => void;
     onSave: (body: string) => void;
     onCancel: () => void;
@@ -137,7 +137,7 @@ export function DraftCard({draft, label, onEdit, onDelete}: {
 export type FinishMode =
     | {kind: 'pr'; isMine: boolean; verdict: Verdict; body: string; onVerdict: (v: Verdict) => void; onBody: (body: string) => void;
         onSubmit: () => Promise<void>; staleNote: string | null; // staleNote names drafts written before the latest push
-        onDraftSummary: (() => Promise<string>) | null} // Claude's summary from the drafts and verdict; null when Claude is off
+        onDraftSummary: (() => Promise<string>) | null} // Claude's summary from the drafts and verdict; null without Claude
     | {kind: 'local'; onCopySummary: () => void; onExportPatch: () => void; selfReview: SelfReview | null}; // selfReview: a branch
 
 const VERDICTS: {verdict: Verdict; label: string; hint: string}[] = [
@@ -271,7 +271,7 @@ export type DraftControls = {
     type: (body: string) => void; // the open editor's text changed
     edit: (id: string) => void;
     remove: (id: string) => void;
-    polish: Polisher | null; // null when Claude is off
+    polish: Polisher | null; // null without Claude
 };
 
 // DraftStack is the drafts at one place, a line or the file, each as a card or, while it is

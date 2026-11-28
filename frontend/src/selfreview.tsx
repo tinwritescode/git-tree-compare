@@ -16,7 +16,7 @@ export type SelfReview = {
     drafted: boolean; // the title and body are Claude's draft, as yet unedited
     onTitle: (title: string) => void;
     onBody: (body: string) => void;
-    onDraft: (() => Promise<void>) | null; // Claude drafts the title and body; null when Claude is off
+    onDraft: (() => Promise<void>) | null; // Claude drafts the title and body; null without Claude
     onCreate: () => Promise<string>; // opens the pull request and returns its URL
     onOpenURL: (url: string) => void;
 };
