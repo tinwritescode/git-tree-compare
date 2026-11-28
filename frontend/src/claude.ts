@@ -184,7 +184,7 @@ export function fileBrief({brief, path}: {brief: Brief; path: string}): Pick<Bri
 export const CLAUDE_TASKS = ['brief', 'findings', 'rereview', 'explain', 'ask', 'polish', 'summary', 'prdesc'] as const;
 export type ClaudeTaskKind = (typeof CLAUDE_TASKS)[number];
 export const TASK_LABEL: Record<ClaudeTaskKind, string> = {
-    brief: 'Brief', findings: 'Findings', rereview: 'Since your review', explain: 'Explain', ask: 'Ask', polish: 'Polish', summary: 'Review summary',
+    brief: 'Brief', findings: 'Findings', rereview: 'Since your review', explain: 'Teach me', ask: 'Ask', polish: 'Polish', summary: 'Review summary',
     prdesc: 'PR description',
 };
 export type ClaudeModels = Partial<Record<ClaudeTaskKind, string>>;

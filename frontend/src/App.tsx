@@ -55,7 +55,7 @@ import {parseRereview, sinceRanges, type ThreadCheck, threadTexts} from './rerev
 import {type PushCheck} from './selfreview';
 import {askKey, askTurn, type Conversation, conversationStep, emptyConversation, startTurn, type Turn, turnStep} from './claude-chat';
 import {ClaudePanel, ClaudeSwitch} from './claude-panel';
-import {diffRows, type DiffRow, hunkFor, hunkOfRow, parseDiff, type Line, type SplitRow} from './diff';
+import {diffRows, type DiffRow, hotHunks, hunkFor, hunkOfRow, parseDiff, type Line, type SplitRow} from './diff';
 import {highlight} from './highlight';
 import {emptyQuery, SearchDialog, type SearchHit, type SearchQuery} from './search-dialog';
 import {paint, type Token} from './syntax';
@@ -139,7 +139,8 @@ type LineFocus = {path: string; side: Side; line: number};
 type OpenRequest = {repo?: string; error?: string; review?: main.LocalReview; link?: main.OpenLink};
 
 // The Claude panel on the right: an explanation of one hunk, or the review's Ask conversation.
-type ClaudePanelState = {kind: 'explain'; turn: Turn} | {kind: 'ask'};
+// at is the hunk Teach me explains, so the diff can mark it.
+type ClaudePanelState = {kind: 'explain'; at: {path: string; hunk: number}; turn: Turn} | {kind: 'ask'};
 
 // runClaude listens to a task's events, then starts it, and stops listening once it ends.
 // A task that fails to start ends with an error event.
@@ -564,11 +565,11 @@ function App() {
     // The diff view is memoised, so it gets stable controls that call the latest handlers.
     const latest = useRef({
         replyToThread, resolveThread, saveComposer, closeComposer, removeDraft, composer, selectedPath: selected?.path,
-        acceptFindingAsDraft, dismissFinding, askWhy, polishDraft,
+        acceptFindingAsDraft, dismissFinding, askWhy, polishDraft, explainHunk,
     });
     latest.current = {
         replyToThread, resolveThread, saveComposer, closeComposer, removeDraft, composer, selectedPath: selected?.path,
-        acceptFindingAsDraft, dismissFinding, askWhy, polishDraft,
+        acceptFindingAsDraft, dismissFinding, askWhy, polishDraft, explainHunk,
     };
     const threadControls = useMemo<ThreadControls>(() => ({
         reply: (id, body) => latest.current.replyToThread(id, body),
@@ -595,6 +596,17 @@ function App() {
         dismiss: key => latest.current.dismissFinding(key),
         why: key => latest.current.askWhy(key),
     }), []);
+    // Teach me on the hunk headers: the brief's risky lines mark hunks worth a look, and the explained hunk is marked.
+    const teachHunk = useCallback((hunk: number) => latest.current.explainHunk(hunk), []);
+    const hotLines = useMemo(
+        () => (shownBrief && selected ? shownBrief.risks.filter(r => r.path === selected.path && r.line > 0).map(r => r.line) : []),
+        [shownBrief, selected],
+    );
+    const teachingHunk = claudePanel?.kind === 'explain' && claudePanel.at.path === selected?.path ? claudePanel.at.hunk : null;
+    const teach = useMemo<TeachMarks | null>(
+        () => (aiOn && commits ? {hotLines, active: teachingHunk, onTeach: teachHunk} : null),
+        [aiOn, commits, hotLines, teachingHunk, teachHunk],
+    );
     const focusAt = useCallback((target: {side: Side; line: number}) => {
         const path = latest.current.selectedPath;
         if (path) setFocusLine({path, ...target});
@@ -1607,11 +1619,11 @@ function App() {
         return url;
     }
 
-    // e: Claude explains the hunk around the focused line, or the first hunk in view.
-    function explainHunk() {
+    // e: Teach me on the hunk around the focused line, or the first hunk in view; a hunk's own Teach me button names it.
+    function explainHunk(index?: number) {
         if (!aiOn || !commits || !selected || diffPath !== selected.path) return;
-        const focus = focusLine?.path === selected.path ? focusLine : null;
-        const hunk = hunkFor({text: diff, focus, index: diffView.current?.hunkInView() ?? 0});
+        const focus = index === undefined && focusLine?.path === selected.path ? focusLine : null;
+        const hunk = hunkFor({text: diff, focus, index: index ?? diffView.current?.hunkInView() ?? 0});
         if (!hunk) {
             showFlash('This file has no hunk to explain.');
             return;
@@ -1619,11 +1631,11 @@ function App() {
         stopClaude();
         const taskId = `explain-${newDraftId()}`;
         const path = selected.path;
-        setClaudePanel({kind: 'explain', turn: startTurn({taskId, ask: `${path} ${hunk.header}`})});
+        setClaudePanel({kind: 'explain', at: {path, hunk: hunk.index}, turn: startTurn({taskId, ask: `${path} ${hunk.header}`})});
         runClaude({
             taskId,
             start: () => StartExplain(taskId, main.ExplainRequest.createFrom({change: changeRef({kind: 'explain', commits, fresh: false}), path, hunk: hunk.text})),
-            onEvent: event => setClaudePanel(p => (p?.kind === 'explain' && p.turn.taskId === taskId ? {kind: 'explain', turn: turnStep(p.turn, event)} : p)),
+            onEvent: event => setClaudePanel(p => (p?.kind === 'explain' && p.turn.taskId === taskId ? {...p, turn: turnStep(p.turn, event)} : p)),
         });
     }
 
@@ -1710,7 +1722,7 @@ function App() {
             {id: 'rebrief', label: 'Re-run Claude brief', run: rerunBrief},
         ] : []),
         ...(aiOn && reviewing ? [
-            {id: 'explain', label: 'Explain this hunk with Claude', hint: 'e', run: explainHunk},
+            {id: 'explain', label: 'Teach me this hunk', hint: 'e', run: () => explainHunk()},
             {id: 'ask', label: 'Ask Claude about this change', hint: 'a', run: openAsk},
             {id: 'finding-next', label: 'Next Claude finding', hint: 'f', run: () => goFinding(1)},
             {id: 'finding-prev', label: 'Previous Claude finding', hint: '⇧F', run: () => goFinding(-1)},
@@ -2126,11 +2138,12 @@ function App() {
                                     findings={fileFindings}
                                     focusedFinding={focusedFinding}
                                     findingControls={findingControls}
+                                    teach={teach}
                                 />
                                 : <Empty title="No file selected" hint="Choose a file in the tree to see its diff."/>}
                         </main>
                         {claudePanel?.kind === 'explain' && (
-                            <ClaudePanel title="explain" turns={[claudePanel.turn]} ask={null} onClose={closeClaudePanel}/>
+                            <ClaudePanel title="Teach me" turns={[claudePanel.turn]} ask={null} onClose={closeClaudePanel}/>
                         )}
                         {claudePanel?.kind === 'ask' && (
                             <ClaudePanel
@@ -2157,7 +2170,7 @@ function App() {
                         finishTitle={pr ? 'Submit your review with a verdict (⌘↵)' : 'Copy the summary or export a patch (⌘↵)'}
                         onToggleReviewed={() => selected && toggleFiles([selected.path])}
                         onComment={startComment}
-                        onExplain={explainHunk}
+                        onExplain={() => explainHunk()}
                         onAsk={openAsk}
                         onHunk={moveHunk}
                         onToggleSplit={() => setSplit(s => !s)}
@@ -2457,6 +2470,7 @@ function DiffPanel(props: {
     draftLabel: string;
     composer: Composer | null;
     focus: LineFocus | null;
+    teach: TeachMarks | null;
     onFocusLine: (target: {side: Side; line: number}) => void;
     onAddNoteToReview: () => void;
     draftControls: DraftControls;
@@ -2557,10 +2571,14 @@ function DiffPanel(props: {
                 findings={props.findings}
                 focusedFinding={props.focusedFinding}
                 findingControls={props.findingControls}
+                teach={props.teach}
             />
         </>
     );
 }
+
+// TeachMarks is what the diff needs for Teach me: the brief's risky new-side lines, the hunk being explained, and how to ask.
+type TeachMarks = {hotLines: number[]; active: number | null; onTeach: (hunk: number) => void};
 
 // DiffHandle lets the app move through the hunks of the diff on screen, and asks which one is in view.
 export type DiffHandle = {moveHunk: (step: number) => void; hunkInView: () => number};
@@ -2579,7 +2597,7 @@ const GUTTERS_WIDTH = 114; // two line-number gutters, the sign and the right pa
 // It is memoised: a diff can be thousands of lines, and most app state never touches it.
 const DiffView = memo(function DiffView({
     text, path, split, threads, onOpenURL, jump, onJumpOutside, ref, drafts, draftLabel, composer, focus, onFocusLine, draftControls, threadControls,
-    threadChecks, findings, focusedFinding, findingControls,
+    threadChecks, findings, focusedFinding, findingControls, teach,
 }: {
     text: string;
     path: string; // picks the language for syntax colours
@@ -2600,9 +2618,16 @@ const DiffView = memo(function DiffView({
     findings: Finding[]; // Claude's findings, drawn under their line
     focusedFinding: string | null;
     findingControls: FindingControls;
+    teach: TeachMarks | null; // null when Claude is off
 }) {
     const lines = useMemo(() => parseDiff(text), [text]);
     const rows = useMemo(() => diffRows(lines, split), [lines, split]);
+    const hot = useMemo(() => hotHunks(lines, teach?.hotLines ?? []), [lines, teach?.hotLines]);
+    // The hunk each row sits in, so the rows of the hunk Teach me explains can be marked.
+    const rowHunks = useMemo(() => {
+        let hunk = 0;
+        return rows.map(row => (row.kind === 'hunk' ? (hunk = row.hunk) : hunk));
+    }, [rows]);
     // Lines draw plain first and take their colours when the tokenizer is done.
     const [tokens, setTokens] = useState<Map<Line, Token[]>>(() => new Map());
     useEffect(() => {
@@ -2749,7 +2774,7 @@ const DiffView = memo(function DiffView({
                             data-index={item.index}
                             data-focus={focused}
                             ref={rowThreads.length || extra.drafts.length || extra.findings.length || extra.adding ? virtualizer.measureElement : undefined}
-                            className="diff-row"
+                            className={teach?.active === rowHunks[item.index] ? 'diff-row teaching' : 'diff-row'}
                             style={{transform: `translateY(${item.start - scrollMargin}px)`}}
                             onClick={e => {
                                 // A click on a line focuses it for c; clicks in threads and drafts are theirs.
@@ -2758,7 +2783,13 @@ const DiffView = memo(function DiffView({
                                 if (target) onFocusLine(target);
                             }}
                         >
-                            <DiffRowView key={flashed} row={row} tokens={tokens} flashed={flashed > 0}/>
+                            <DiffRowView
+                                key={flashed}
+                                row={row}
+                                tokens={tokens}
+                                flashed={flashed > 0}
+                                teach={teach && row.kind === 'hunk' ? {hot: hot.has(row.hunk), active: teach.active === row.hunk, onTeach: teach.onTeach} : null}
+                            />
                             {rowThreads.map((t, j) => (
                                 <InlineThread key={`${item.index}-${j}`} thread={t} check={threadChecks[t.id]} onOpenURL={onOpenURL} controls={threadControls}/>
                             ))}
@@ -2816,11 +2847,36 @@ function useOffsetTop(el: HTMLElement | null): number {
     return top;
 }
 
-// DiffRowView draws one row: a hunk header, a unified line or a split pair.
-function DiffRowView({row, tokens, flashed}: {row: DiffRow; tokens: Map<Line, Token[]>; flashed: boolean}) {
+// DiffRowView draws one row: a hunk header, a unified line or a split pair. A hunk header carries
+// Teach me while Claude is on: always shown on a hunk the brief marks as worth a look, else on hover.
+function DiffRowView({row, tokens, flashed, teach}: {
+    row: DiffRow;
+    tokens: Map<Line, Token[]>;
+    flashed: boolean;
+    teach: {hot: boolean; active: boolean; onTeach: (hunk: number) => void} | null;
+}) {
     switch (row.kind) {
         case 'hunk':
-            return <div className="line hunk" data-hunk={row.hunk}>{row.text}</div>;
+            return (
+                <div className={teach?.hot ? 'line hunk hot' : 'line hunk'} data-hunk={row.hunk}>
+                    <span className="hunk-text">{row.text}</span>
+                    {teach?.hot && <span className="hunk-hot" title="The brief marks a risk in this hunk">Worth a look</span>}
+                    {teach && (
+                        <button
+                            type="button"
+                            className="teach-btn"
+                            aria-pressed={teach.active}
+                            title="Claude explains why this hunk changed and how to defend it (e)"
+                            onClick={e => {
+                                e.stopPropagation();
+                                teach.onTeach(row.hunk);
+                            }}
+                        >
+                            Teach me
+                        </button>
+                    )}
+                </div>
+            );
         case 'line':
             return <UnifiedLine line={row.line} tokens={tokens.get(row.line)} flashed={flashed}/>;
         case 'pair':

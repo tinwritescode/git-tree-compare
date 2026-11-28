@@ -5,7 +5,7 @@ export function ReviewDock({file, split, drafts, claude, finishTitle, onToggleRe
     file: {reviewed: boolean} | null; // the open file; with none, only Finish is offered
     split: boolean;
     drafts: number; // draft comments waiting in the review
-    claude: boolean; // whether Explain and Ask are offered
+    claude: boolean; // whether Teach me and Ask are offered
     finishTitle: string;
     onToggleReviewed: () => void;
     onComment: () => void;
@@ -22,7 +22,7 @@ export function ReviewDock({file, split, drafts, claude, finishTitle, onToggleRe
                 <Kbd>x</Kbd>{file?.reviewed ? 'Reviewed' : 'Mark reviewed'}
             </button>
             <button type="button" disabled={off} onClick={onComment} title="Comment on the line you clicked, or on the file (c)"><Kbd>c</Kbd>Comment</button>
-            {claude && <button type="button" disabled={off} onClick={onExplain} title="Claude explains the hunk around the line you clicked (e)"><Kbd>e</Kbd>Explain</button>}
+            {claude && <button type="button" disabled={off} onClick={onExplain} title="Claude explains why the hunk around the line you clicked changed (e)"><Kbd>e</Kbd>Teach me</button>}
             {claude && <button type="button" onClick={onAsk} title="Ask Claude about the change (a)"><Kbd>a</Kbd>Ask</button>}
             <button type="button" disabled={off} onClick={() => onHunk(-1)} aria-label="Previous hunk" title="Previous hunk ([)"><Kbd>[</Kbd></button>
             <button type="button" disabled={off} onClick={() => onHunk(1)} title="Next hunk (])"><Kbd>]</Kbd>Hunk</button>

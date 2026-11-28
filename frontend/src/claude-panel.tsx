@@ -113,7 +113,7 @@ export function ClaudeSwitch({on, onFlip}: {on: boolean; onFlip: () => void}) {
             onClick={onFlip}
             title={on
                 ? 'Claude writes a brief and looks for findings when a review opens. Turn it off to spend nothing.'
-                : 'Claude is off: no brief, findings, Explain or Ask. Turning it on starts a brief for the open review.'}
+                : 'Claude is off: no brief, findings, Teach me or Ask. Turning it on starts a brief for the open review.'}
         >
             <span className="claude-switch-knob" aria-hidden="true"/>Claude {on ? 'on' : 'off'}
         </button>

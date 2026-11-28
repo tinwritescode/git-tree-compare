@@ -661,6 +661,75 @@ button:disabled {
 }
 .line.meta { opacity: 0.6; padding-left: 12px; }
 
+/* Teach me on a hunk header: Claude's dashed cherry outline. Shown on hunks worth a look, the one being
+ * explained, and any header under the pointer or keyboard focus. */
+.line.hunk {
+    align-items: center;
+    gap: 10px;
+}
+
+.hunk-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.hunk-hot {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    color: var(--cool);
+    font-family: var(--font-ui);
+    font-size: 12px;
+}
+
+.hunk-hot::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--cool);
+}
+
+.teach-btn {
+    flex: none;
+    padding: 0 9px;
+    border: 1.5px dashed var(--accent);
+    border-radius: 999px;
+    background: var(--bg-alt);
+    color: var(--accent-text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 17px;
+    opacity: 0;
+    transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+
+.line.hunk.hot .teach-btn,
+.line.hunk:hover .teach-btn,
+.teach-btn:focus-visible,
+.teach-btn[aria-pressed="true"] {
+    opacity: 1;
+}
+
+.teach-btn:hover {
+    background: var(--accent-soft);
+}
+
+.teach-btn[aria-pressed="true"] {
+    border-style: solid;
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+/* The rows of the hunk Teach me is explaining carry a periwinkle edge. */
+.diff-row.teaching > .line,
+.diff-row.teaching > .split-row {
+    box-shadow: inset 3px 0 0 var(--cool);
+}
+
 .gutter {
     flex: none;
     width: 44px;

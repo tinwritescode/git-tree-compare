@@ -162,8 +162,8 @@ export function hunkOfRow(rows: DiffRow[], index: number): number {
     return 0;
 }
 
-// A hunk as git wrote it, from its @@ header on.
-export type Hunk = {header: string; text: string};
+// A hunk as git wrote it, from its @@ header on, and its number in the file's diff.
+export type Hunk = {header: string; text: string; index: number};
 
 // hunkFor finds the hunk that holds the focused line on its side, or else the hunk numbered index
 // (kept in range). Null when the diff has no hunks.
@@ -175,8 +175,22 @@ export function hunkFor({text, focus, index}: {text: string; focus: {side: Side;
     }
     if (!hunks.length) return null;
     const holds = (lines: Line[], at: {side: Side; line: number}) => lines.some(l => (at.side === 'LEFT' ? l.oldNo : l.newNo) === at.line);
-    const hunk = (focus && hunks.find(h => holds(h.lines, focus))) || hunks[Math.min(Math.max(index, 0), hunks.length - 1)];
-    return {header: hunk.header, text: [hunk.header, ...hunk.lines.map(l => SIGN[l.kind] + l.text)].join('\n')};
+    const focused = focus ? hunks.findIndex(h => holds(h.lines, focus)) : -1;
+    const at = focused !== -1 ? focused : Math.min(Math.max(index, 0), hunks.length - 1);
+    const hunk = hunks[at];
+    return {header: hunk.header, text: [hunk.header, ...hunk.lines.map(l => SIGN[l.kind] + l.text)].join('\n'), index: at};
+}
+
+// hotHunks is the numbers of the hunks that hold any of the new-side lines, such as the brief's risks.
+export function hotHunks(lines: Line[], newLines: number[]): Set<number> {
+    const wanted = new Set(newLines);
+    const hot = new Set<number>();
+    let hunk = -1;
+    for (const line of lines) {
+        if (line.kind === 'hunk') hunk++;
+        else if (line.newNo !== undefined && wanted.has(line.newNo)) hot.add(hunk);
+    }
+    return hot;
 }
 
 // SIGN puts back the mark parseDiff takes off each line; a meta line keeps its own.
