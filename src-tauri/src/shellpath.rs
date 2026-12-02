@@ -15,15 +15,22 @@ pub fn user_shell() -> String {
 /// other tools Homebrew installs would not be found. Call it before any thread starts.
 pub fn load_login_path() {
     let current = std::env::var("PATH").unwrap_or_default();
-    std::env::set_var(
-        "PATH",
-        join_path(&[
-            &login_shell_path(),
-            &current,
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-        ]),
-    );
+    let home = std::env::var("HOME").unwrap_or_default();
+    std::env::set_var("PATH", app_path(&login_shell_path(), &current, &home));
+}
+
+/// app_path is the login shell's PATH, then the app's own, then the usual install folders.
+/// ~/.local/bin, where Claude's installer puts claude, is often added only in .zshrc, which
+/// the non-interactive login shell does not read.
+fn app_path(login: &str, current: &str, home: &str) -> String {
+    let local_bin = format!("{home}/.local/bin");
+    join_path(&[
+        login,
+        current,
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        &local_bin,
+    ])
 }
 
 /// login_shell_path asks a login shell for its PATH, or returns "" when it cannot within 3 seconds.
@@ -54,5 +61,14 @@ mod tests {
     #[test]
     fn join_path_keeps_first_copies_in_order() {
         assert_eq!(join_path(&["/a:/b", "", "/b:/c::/a", "/d"]), "/a:/b:/c:/d");
+    }
+
+    #[test]
+    fn app_path_finds_claude_installed_in_local_bin() {
+        let path = app_path("/usr/bin:/bin", "/usr/bin", "/Users/me");
+        assert!(
+            path.split(':').any(|d| d == "/Users/me/.local/bin"),
+            "{path}"
+        );
     }
 }
