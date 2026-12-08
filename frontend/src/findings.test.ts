@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {parseDiff} from './diff';
 import {commentableLines} from './drafts';
 import {
-    acceptFinding, type Finding, findingKey, findingLabel, nextFinding, parseFindings, parseSettled, shownFindings, whyQuestion,
+    acceptFinding, type Finding, findingKey, findingLabel, findingsEmptyNote, nextFinding, parseFindings, parseFindingsEnabled, parseSettled, shownFindings, whyQuestion,
 } from './findings';
 
 const PATHS = new Set(['a.go', 'b.go']);
@@ -72,6 +72,23 @@ describe('findings from Claude', () => {
     it('reads settled keys back, dropping what is not a key', () => {
         expect(parseSettled(['k1', 2, null, 'k2'])).toEqual(['k1', 'k2']);
         expect(parseSettled({k: 1})).toEqual([]);
+    });
+
+    it('keeps findings off by default unless explicitly saved as true', () => {
+        expect(parseFindingsEnabled(null)).toBe(false);
+        expect(parseFindingsEnabled(undefined)).toBe(false);
+        expect(parseFindingsEnabled(false)).toBe(false);
+        expect(parseFindingsEnabled('true')).toBe(false);
+        expect(parseFindingsEnabled(1)).toBe(false);
+        expect(parseFindingsEnabled(true)).toBe(true);
+    });
+
+    it('explains why there is no finding to jump to', () => {
+        expect(findingsEmptyNote({enabled: false, run: 'off'})).toBe('Claude findings are off. Turn them on in ⌘K.');
+        expect(findingsEmptyNote({enabled: false, run: 'running'})).toBe('Claude findings are off. Turn them on in ⌘K.');
+        expect(findingsEmptyNote({enabled: true, run: 'running'})).toBe('Claude is still looking for findings.');
+        expect(findingsEmptyNote({enabled: true, run: 'answered'})).toBe('No Claude findings to show.');
+        expect(findingsEmptyNote({enabled: true, run: 'error'})).toBe('No Claude findings to show.');
     });
 });
 
