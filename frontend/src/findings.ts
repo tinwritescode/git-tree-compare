@@ -1,7 +1,7 @@
 // Claude's findings: places in the diff Claude thinks deserve a comment. Each shows as a dashed
 // card under its line until the reviewer accepts it as a draft or dismisses it. Both are kept per
 // pull request (or local review) and head, by the finding's key.
-import {isRecord, listOf} from './claude';
+import {type BriefRun, isRecord, listOf} from './claude';
 import type {Draft, Side} from './drafts';
 
 export type FindingKind = 'bug' | 'risk' | 'test' | 'nit';
@@ -48,6 +48,17 @@ export function shownFindings({findings, commentable, settled}: {
 
 export function parseSettled(value: unknown): string[] {
     return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+// Findings are off by default to save tokens; only an explicit saved true enables them.
+export function parseFindingsEnabled(value: unknown): boolean {
+    return value === true;
+}
+
+// findingsEmptyNote explains why f / ⇧F has no finding to jump to.
+export function findingsEmptyNote({enabled, run}: {enabled: boolean; run: BriefRun['kind']}): string {
+    if (!enabled) return 'Claude findings are off. Turn them on in ⌘K.';
+    return run === 'running' ? 'Claude is still looking for findings.' : 'No Claude findings to show.';
 }
 
 // nextFinding is the finding after (step 1) or before (step -1) from, in the order on screen: by

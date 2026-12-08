@@ -49,7 +49,7 @@ import {
     parseClaudeEvent, parseClaudeModels, parsePRDescription, type PRDescription, rankNote, type RiskMark, riskMarks, TASK_LABEL,
 } from './claude';
 import {FindingCard, type FindingControls, ThreadCheckView} from './claude-review';
-import {acceptFinding, type Commentable, type Finding, nextFinding, parseFindings, parseSettled, shownFindings, whyQuestion} from './findings';
+import {acceptFinding, type Commentable, type Finding, findingsEmptyNote, nextFinding, parseFindings, parseFindingsEnabled, parseSettled, shownFindings, whyQuestion} from './findings';
 import {parseRereview, sinceRanges, type ThreadCheck, threadTexts} from './rereview';
 import {type PushCheck} from './selfreview';
 import {askKey, askTurn, type Conversation, conversationStep, emptyConversation, startTurn, type TeachLang, type TeachVoice, type Turn, turnStep} from './claude-chat';
@@ -96,6 +96,7 @@ const RECENT_KEY = 'git-tree-compare:recent';
 const RECENT_LIMIT = 8;
 const TREE_VIEW_KEY = 'git-tree-compare:treeView';
 const CLAUDE_MODELS_KEY = 'git-tree-compare:claudeModels'; // the model per kind of Claude task
+const FINDINGS_ON_KEY = 'git-tree-compare:findingsOn'; // off by default to save tokens
 
 function readStore<T>(key: string, fallback: T): T {
     try {
@@ -252,7 +253,8 @@ function App() {
     const [claudeModels, setClaudeModels] = useState<ClaudeModels>(() => parseClaudeModels(readStore<unknown>(CLAUDE_MODELS_KEY, {})));
     const [briefRun, setBriefRun] = useState<BriefRun>({kind: 'off'});
     const [briefRerun, setBriefRerun] = useState<{head: string; n: number} | null>(null); // a head whose brief skips the kept one
-    const [findingsRun, setFindingsRun] = useState<BriefRun>({kind: 'off'}); // runs like the brief, once it is done
+    const [findingsOn, setFindingsOn] = useState(() => parseFindingsEnabled(readStore<unknown>(FINDINGS_ON_KEY, false)));
+    const [findingsRun, setFindingsRun] = useState<BriefRun>({kind: 'off'}); // runs like the brief, once it is done, when enabled
     // Which lines of each file with findings take a comment, read for the scope they belong to.
     const [findingLines, setFindingLines] = useState<{scope: typeof scope; lines: Commentable}>({scope: null, lines: {}});
     const [settled, setSettled] = useState<string[]>([]); // keys of findings accepted or dismissed at this head
@@ -988,11 +990,12 @@ function App() {
         };
     }, [briefWanted, repo, commits?.base, commits?.head, pr?.number, briefModel, briefRerun]);
 
-    // Findings, once the brief is done, for the same pull request or branch. A re-run of the brief
-    // asks for them again too.
+    // Findings, once the brief is done, when enabled for pull requests or branches. A re-run of the
+    // brief asks for them again too.
     useEffect(() => {
-        if (!briefWanted || !commits || !briefDone) {
+        if (!findingsOn || !briefWanted || !commits || !briefDone) {
             setFindingsRun({kind: 'off'});
+            setFocusedFinding(null);
             return;
         }
         const id = `findings-${newDraftId()}`;
@@ -1006,7 +1009,7 @@ function App() {
             off();
             CancelClaude(id).catch(() => {});
         };
-    }, [briefWanted, briefDone, repo, commits?.base, commits?.head, pr?.number, findingsModel, briefRerun]);
+    }, [findingsOn, briefWanted, briefDone, repo, commits?.base, commits?.head, pr?.number, findingsModel, briefRerun]);
 
     // Which lines take a comment in each file with findings: a finding elsewhere is dropped.
     useEffect(() => {
@@ -1102,6 +1105,7 @@ function App() {
     useEffect(() => writeStore('git-tree-compare:ignoreWS', ignoreWS), [ignoreWS]);
     useEffect(() => writeStore(TREE_VIEW_KEY, treeViews), [treeViews]);
     useEffect(() => writeStore(CLAUDE_MODELS_KEY, claudeModels), [claudeModels]);
+    useEffect(() => writeStore(FINDINGS_ON_KEY, findingsOn), [findingsOn]);
 
     useEffect(() => {
         if (!selected || !scope) {
@@ -1493,11 +1497,17 @@ function App() {
         if (commits) setBriefRerun(r => ({head: commits.head, n: (r?.n ?? 0) + 1}));
     }
 
+    function toggleFindings() {
+        const next = !findingsOn;
+        setFindingsOn(next);
+        showFlash(next ? 'Claude findings are on.' : 'Claude findings are off.');
+    }
+
     // f and ⇧F: the next or previous finding, from the focused one, else the focused line, else the
     // top of the file on screen.
     function goFinding(step: 1 | -1) {
-        if (!findings.length) {
-            showFlash(findingsRun.kind === 'running' ? 'Claude is still looking for findings.' : 'No Claude findings to show.');
+        if (!findingsOn || !findings.length) {
+            showFlash(findingsEmptyNote({enabled: findingsOn, run: findingsRun.kind}));
             return;
         }
         const focused = findings.find(f => f.key === focusedFinding);
@@ -1751,13 +1761,18 @@ function App() {
         ...(aiOn && reviewing ? [
             {id: 'explain', label: 'Teach me this hunk', hint: 'e', run: () => explainHunk()},
             {id: 'ask', label: 'Ask Claude about this change', hint: 'a', run: openAsk},
-            {id: 'finding-next', label: 'Next Claude finding', hint: 'f', run: () => goFinding(1)},
-            {id: 'finding-prev', label: 'Previous Claude finding', hint: '⇧F', run: () => goFinding(-1)},
+            ...(findingsOn ? [
+                {id: 'finding-next', label: 'Next Claude finding', hint: 'f', run: () => goFinding(1)},
+                {id: 'finding-prev', label: 'Previous Claude finding', hint: '⇧F', run: () => goFinding(-1)},
+            ] : []),
         ] : []),
-        ...(aiOn ? [{id: 'model', label: 'Claude model…', run: () => {
-            setPaletteMode('model');
-            setPaletteOpen(true);
-        }}] : []),
+        ...(aiOn ? [
+            {id: 'findings-toggle', label: findingsOn ? 'Turn Claude findings off' : 'Turn Claude findings on', run: toggleFindings},
+            {id: 'model', label: 'Claude model…', run: () => {
+                setPaletteMode('model');
+                setPaletteOpen(true);
+            }},
+        ] : []),
         {id: 'refresh', label: 'Refresh', hint: 'r', run: refresh},
         {id: 'terminal', label: termOpen ? 'Hide terminal' : 'Show terminal', hint: '⌃`', run: () => setTermOpen(v => !v)},
         {id: 'repo', label: 'Open another repository', run: chooseRepo},
@@ -2999,7 +3014,7 @@ const SHORTCUT_GROUPS: {title: string; rows: [string, string][]}[] = [
         ['⌘↵', 'Finish review; in the Finish sheet, submit'],
         ['e', 'Claude explains the hunk around the line you clicked, or the first hunk in view'],
         ['a', 'Ask Claude about this change'],
-        ['f ⇧F', "Next or previous Claude finding"],
+        ['f ⇧F', 'Next or previous Claude finding (off by default; toggle in ⌘K)'],
         ['y', 'Accept the focused finding as a draft comment you can edit'],
         ['d', 'Dismiss the focused finding for this head'],
         ['⌘⇧P', 'In a draft comment, Claude polishes it; you accept or keep yours'],
